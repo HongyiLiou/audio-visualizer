@@ -934,7 +934,7 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
           <span class="idx">01</span>
           <span class="t">擷取系統或分頁音訊<em class="tag" id="captureTag" hidden></em></span>
           <span class="d" id="captureNote">音樂留在原本的地方播，這裡只負責畫面。聲音只會即時讀取，不會錄下來。</span>
-          <span class="tip"><em>建議</em>在跳出的視窗選「<b>Chrome 分頁</b>」，挑正在播音樂的那個分頁，並勾選「<b>同時分享分頁音訊</b>」。</span>
+          <span class="tip"><em>建議</em>在跳出的視窗選中間的「<b>視窗</b>」，挑正在播音樂的那個視窗，並勾選「<b>分享分頁音訊</b>」。</span>
         </button>
       </li>
       <li>
@@ -1546,7 +1546,7 @@ async function useCapture() {
   }
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((t) => t.stop());
-    toast('沒有收到音訊。請重試：選「Chrome 分頁」，挑正在播音樂的分頁，並勾選「同時分享分頁音訊」。', 10000);
+    toast('沒有收到音訊。請重試：選中間的「視窗」，挑正在播音樂的那個視窗，並勾選「分享分頁音訊」。', 10000);
     return;
   }
   stopSource();

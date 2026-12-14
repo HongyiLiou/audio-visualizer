@@ -200,7 +200,7 @@ async function useCapture() {
   }
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach((t) => t.stop());
-    toast('沒有收到音訊。請重試：選「Chrome 分頁」，挑正在播音樂的分頁，並勾選「同時分享分頁音訊」。', 10000);
+    toast('沒有收到音訊。請重試：選中間的「視窗」，挑正在播音樂的那個視窗，並勾選「分享分頁音訊」。', 10000);
     return;
   }
   stopSource();
