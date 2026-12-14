@@ -566,6 +566,34 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
 
 .sources { align-self: end; }
 
+/* 擷取時該怎麼選：最容易選錯的一步，所以用琥珀色框出來 */
+.sources .tip {
+  grid-column: 2;
+  margin-top: 6px;
+  padding: 8px 12px 9px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+  border-left: 2px solid var(--amber);
+  border-radius: 0 2px 2px 0;
+}
+.sources .tip em {
+  margin-right: 10px;
+  padding: 1px 7px 2px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: #04110d;
+  background: var(--amber);
+  border-radius: 2px;
+  vertical-align: 1px;
+}
+.sources .tip b { font-weight: 600; color: var(--amber); }
+/* 被拒絕時說明文字已經換成原因，建議就先收起來 */
+.sources button[data-capture] .tip { display: none; }
+
 /* 擷取被瀏覽器拒絕之後：選項留著但調暗，並標上原因（仍然可以再按） */
 .sources .tag {
   display: inline-block;
