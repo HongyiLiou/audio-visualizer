@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phosphor 音樂視覺化</title>
-  <meta name="description" content="Phosphor 是在瀏覽器裡執行的音樂視覺化工具：擷取電腦正在播放的聲音，或開啟音檔與影片檔，畫面會跟著節奏與頻率即時變化。聲音只在你的瀏覽器裡處理，不會錄下來，也不會上傳。">
+  <meta name="description" content="Phosphor 是在瀏覽器裡執行的音樂視覺化工具：擷取電腦正在播放的聲音、開啟音檔與影片檔，或用麥克風聽現場的聲音，畫面會跟著節奏與頻率即時變化。聲音只在你的瀏覽器裡處理，不會錄下來，也不會上傳。">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#050707">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23050707'/><g fill='%234dffd2'><rect x='6' y='17' width='4' height='9'/><rect x='14' y='7' width='4' height='19'/></g><rect x='22' y='12' width='4' height='14' fill='%23ffb23e'/></svg>">
@@ -45,8 +45,15 @@
         </button>
       </li>
       <li>
-        <button type="button" data-source="demo">
+        <button type="button" data-source="mic">
           <span class="idx">03</span>
+          <span class="t">麥克風</span>
+          <span class="d">聽現場的聲音：樂器、喇叭放的音樂、房間裡的動靜。瀏覽器會先問你要不要允許；聲音只會即時讀取，不會錄下來。</span>
+        </button>
+      </li>
+      <li>
+        <button type="button" data-source="demo">
+          <span class="idx">04</span>
           <span class="t">示範訊號</span>
           <span class="d">內建的合成節拍，不會發出聲音，用來先看看特效長什麼樣子。</span>
         </button>
@@ -106,7 +113,7 @@
       <button class="key sm" id="presetNext" type="button" title="下一個特效（→）">
         <svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7z"/></svg>
       </button>
-      <button class="key sm" id="presetLock" type="button" title="鎖定目前特效，不自動輪播（L）" aria-pressed="false">
+      <button class="key sm" id="presetLock" type="button" title="鎖定目前特效，不自動切換（L）" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0110 0v2h1v10H6V10zm2 0h6V8a3 3 0 00-6 0z"/></svg>
       </button>
     </div>
@@ -136,6 +143,16 @@
       <button type="button" data-scope="favs" aria-pressed="false">最愛<b id="favCount">0</b></button>
     </div>
     <ul id="presetList"></ul>
+    <div class="cycle" id="presetCycle" role="group" aria-label="自動切換特效">
+      <span class="lbl" id="cycleLabel">自動切換</span>
+      <div class="seg">
+        <button type="button" data-every="15" aria-pressed="false">15 秒</button>
+        <button type="button" data-every="30" aria-pressed="false">30 秒</button>
+        <button type="button" data-every="60" aria-pressed="false">1 分</button>
+        <button type="button" data-every="300" aria-pressed="false">5 分</button>
+      </div>
+      <button type="button" class="beat" id="presetBeat" aria-pressed="false" title="時間到了之後，等下一個重拍才切換"><i aria-hidden="true"></i>跟著重拍</button>
+    </div>
     <footer id="presetHint"></footer>
   </aside>
 

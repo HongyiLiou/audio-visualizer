@@ -92,6 +92,7 @@ body[data-source] #chooser { opacity: 0; visibility: hidden; }
 .sources li:nth-child(1) { animation-delay: 0.38s; }
 .sources li:nth-child(2) { animation-delay: 0.48s; }
 .sources li:nth-child(3) { animation-delay: 0.58s; }
+.sources li:nth-child(4) { animation-delay: 0.68s; }
 .sources li:last-child button { border-bottom: 1px solid var(--line); }
 .sources button {
   width: 100%;
@@ -485,6 +486,63 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
   color: var(--amber);
 }
 #presetList .empty { padding: 18px 12px; font-size: 13px; color: var(--dim); }
+
+/* 自動切換：多久換一次、要不要等重拍 */
+.cycle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+}
+.cycle .lbl {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.cycle .seg { display: flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.cycle button {
+  padding: 5px 9px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  transition: color 0.2s, background 0.2s, border-color 0.2s;
+}
+.cycle .seg button + button { border-left: 1px solid var(--line); }
+.cycle button:hover { color: var(--ink); }
+.cycle button:focus-visible { outline: 1px solid var(--glow); outline-offset: -2px; }
+.cycle .seg button[aria-pressed="true"] { color: #04110d; background: var(--glow); }
+.cycle .beat {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+/* 小燈：開啟時亮琥珀色 */
+.cycle .beat i {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.cycle .beat[aria-pressed="true"] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.cycle .beat[aria-pressed="true"] i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+/* 鎖定時不會自動切換：選項還在（按了會解鎖），但不再強調目前的設定 */
+.cycle[data-locked="true"] .seg button[aria-pressed="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.cycle[data-locked="true"] .beat[aria-pressed="true"] { color: var(--dim); border-color: var(--line); }
+.cycle[data-locked="true"] .beat[aria-pressed="true"] i { background: var(--dim); box-shadow: none; }
+@media (max-width: 460px) {
+  .cycle { flex-wrap: wrap; }
+  .cycle .lbl { flex-basis: 100%; }
+}
 #presets footer {
   padding: 9px 14px;
   border-top: 1px solid var(--line);
@@ -616,8 +674,8 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
 .sources button[data-capture="blocked"] .tag,
 .sources button[data-capture="unsupported"] .tag { color: var(--amber); }
 
-/* 視窗不夠高時三個來源會把標題擠出畫面，說明文字先收起來（不能用的原因要留著） */
-@media (max-height: 720px), (max-width: 520px) {
+/* 視窗不夠高時四個來源會頂到最上面的波形線，說明文字先收起來（建議與不能用的原因要留著） */
+@media (max-height: 820px), (max-width: 520px) {
   .sources button:not([data-capture="blocked"]):not([data-capture="unsupported"]) .d { display: none; }
   .sources button { padding-top: 14px; padding-bottom: 14px; }
 }

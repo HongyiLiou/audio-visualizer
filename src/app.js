@@ -1,4 +1,4 @@
-// Phosphor：把聲音畫成畫面。聲音來自擷取電腦正在播的聲音、自己電腦上的音檔或影片檔，或內建的示範訊號。
+// Phosphor：把聲音畫成畫面。聲音來自擷取電腦正在播的聲音、自己電腦上的音檔或影片檔、麥克風，或內建的示範訊號。
 // 全部在瀏覽器裡完成：不連任何外部服務，聲音不存檔、不上傳。
 import { Bars, Scope, DEFAULT_PALETTE } from './visuals.js';
 
@@ -27,6 +27,9 @@ const el = {
   presetFav: $('#presetFav'),
   presetTabs: $('#presetTabs'),
   presetHint: $('#presetHint'),
+  presetCycle: $('#presetCycle'),
+  presetBeat: $('#presetBeat'),
+  cycleLabel: $('#cycleLabel'),
   favCount: $('#favCount'),
   presets: $('#presets'),
   presetSearch: $('#presetSearch'),
@@ -74,7 +77,7 @@ function toast(message, ms = 5000) {
 // 所有來源都接到 tap，經過 level（自動增益）後分給自己的 analyser 與 MilkDrop。
 // 這條線不接喇叭；音檔另外有一條線直接接到喇叭。
 // 音量只作用在往喇叭的那條線（out），所以調小聲或靜音都不影響特效。
-const audio = { ctx: null, tap: null, level: null, analyser: null, freq: null, wave: null, stop: null, fileNode: null, out: null };
+const audio = { ctx: null, tap: null, level: null, analyser: null, freq: null, wave: null, pulse: null, bass: null, stop: null, fileNode: null, out: null };
 
 // 有些音檔本身錄得很小聲，送進分析器的訊號太弱，特效就沒力。
 // 這裡追蹤最近幾秒的峰值，把它拉回固定的高度。只放大、不壓低。
@@ -117,9 +120,15 @@ function ensureAudio() {
   const level = ctx.createGain();
   const mute = ctx.createGain();
   mute.gain.value = 0;
+  // 重拍偵測另外用一個不做平滑的分析器：畫面用的那個為了好看把變化抹平了，看不出鼓點
+  const pulse = ctx.createAnalyser();
+  pulse.fftSize = 2048;
+  pulse.smoothingTimeConstant = 0;
   tap.connect(level);
   level.connect(analyser);
+  level.connect(pulse);
   analyser.connect(mute);
+  pulse.connect(mute);
   mute.connect(ctx.destination); // 靜音接到輸出，確保整條線路會被持續運算
   Object.assign(audio, {
     ctx,
@@ -128,16 +137,20 @@ function ensureAudio() {
     analyser,
     freq: new Uint8Array(analyser.frequencyBinCount),
     wave: new Uint8Array(analyser.fftSize),
+    pulse,
+    bass: new Float32Array(pulse.frequencyBinCount),
   });
 }
 
-function setSource(kind, label, stop) {
+function setSource(kind, label, stop, detail = '') {
   resetLevel();
+  beat.reset();
   audio.stop = stop;
-  state.source = { kind, label };
+  state.source = { kind, label, detail };
   document.body.dataset.source = kind;
   renderReadout();
   syncDeckHeight();
+  syncAwake();
   wake();
 }
 
@@ -150,8 +163,38 @@ function stopSource() {
   closeVolume();
   renderReadout();
   syncDeckHeight();
+  syncAwake();
   wake();
 }
+
+// ── 保持螢幕開啟 ────────────────────────────────────
+// 用擷取或麥克風時，這一頁自己沒有在播放任何東西，放著當背景畫面一陣子後螢幕會被系統關掉。
+// 有聲音來源在跑的時候請瀏覽器保持螢幕開啟；停止、暫停或切到別的分頁就放手。
+// 不支援或被拒絕都沒關係，只是回到系統原本的行為。
+const awake = { lock: null, pending: false };
+
+async function syncAwake() {
+  const paused = state.source?.kind === 'file' && el.player.paused;
+  const want = Boolean(state.source) && !paused && document.visibilityState === 'visible';
+  if (!want) {
+    awake.lock?.release().catch(() => {});
+    awake.lock = null;
+    return;
+  }
+  if (awake.lock || awake.pending || !navigator.wakeLock) return;
+  awake.pending = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    // 切到別的分頁時瀏覽器會自己釋放，回來時再要一次
+    lock.addEventListener('release', () => {
+      if (awake.lock === lock) awake.lock = null;
+    });
+    awake.lock = lock;
+  } catch {}
+  awake.pending = false;
+  syncAwake(); // 等待期間狀態可能又變了
+}
+document.addEventListener('visibilitychange', syncAwake);
 
 // ── 擷取系統或分頁音訊 ──────────────────────────────
 // 聲音留在原本的地方播，這裡只即時讀取來畫圖：不存檔、不轉播、不送到喇叭。
@@ -221,6 +264,45 @@ async function useCapture() {
     }),
   );
   setSource('capture', '系統／分頁音訊', stop);
+}
+
+// ── 麥克風 ──────────────────────────────────────────
+// 跟擷取一樣只即時讀取：不存檔、不送到喇叭（接到喇叭會產生回授的嘯叫）。
+async function useMic() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('這個瀏覽器或開啟方式不支援麥克風。', 7000);
+    return;
+  }
+  ensureAudio();
+  let stream;
+  try {
+    // 瀏覽器預設會替通話做降噪與回音消除，音樂會被當成雜訊削掉，所以全部關閉
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (err) {
+    if (err.name === 'NotAllowedError') toast('沒有麥克風的使用權限。請點網址列左邊的圖示，允許這一頁使用麥克風後再試一次。', 9000);
+    else if (err.name === 'NotFoundError') toast('找不到麥克風。請確認麥克風已經接上。', 7000);
+    else if (err.name === 'NotReadableError') toast('麥克風正被其他程式占用，無法讀取。', 7000);
+    else toast(`無法使用麥克風：${err.message}`, 8000);
+    return;
+  }
+  stopSource();
+  const node = audio.ctx.createMediaStreamSource(stream);
+  node.connect(audio.tap);
+  const stop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    node.disconnect();
+  };
+  const [track] = stream.getAudioTracks();
+  // 麥克風被拔掉，或使用者從瀏覽器收回權限
+  track.addEventListener('ended', () => {
+    if (audio.stop === stop) {
+      stopSource();
+      toast('麥克風已中斷。');
+    }
+  });
+  setSource('mic', '麥克風', stop, track.label);
 }
 
 // ── 音檔與影片檔 ────────────────────────────────────
@@ -302,6 +384,7 @@ el.player.addEventListener('playing', () => {
   }, 2500);
 });
 ['play', 'pause', 'playing'].forEach((type) => el.player.addEventListener(type, renderReadout));
+['play', 'pause'].forEach((type) => el.player.addEventListener(type, syncAwake));
 el.player.addEventListener('ended', () => playAt(tracks.at + 1)); // 單曲循環時不會觸發
 el.player.addEventListener('error', () => {
   if (state.source?.kind !== 'file' || !el.player.getAttribute('src')) return;
@@ -543,13 +626,80 @@ function setLock(locked) {
   md.since = performance.now();
   store.set('lock', locked ? '1' : '0');
   el.presetLock.setAttribute('aria-pressed', String(locked));
+  renderCycle();
 }
 
-function randomPreset() {
+function randomPreset(blend) {
   const others = presetPool().filter((i) => i !== md.idx);
-  if (others.length) selectPreset(others[Math.floor(Math.random() * others.length)]);
+  if (others.length) selectPreset(others[Math.floor(Math.random() * others.length)], blend);
   else md.since = performance.now(); // 範圍內只有目前這一個，不用換
 }
+
+// ── 自動切換 ────────────────────────────────────────
+// 沒鎖定時，每隔一段時間隨機換一個特效。打開「跟著重拍」後，時間到了會再等下一個重拍才換，
+// 並用比較短的過場，看起來像是跟著音樂在切；一直等不到重拍（例如很安靜的段落）就照常換。
+const EVERY = [15, 30, 60, 300];
+const BEAT_WAIT = 6000;
+const savedEvery = Number(store.get('every'));
+md.every = EVERY.includes(savedEvery) ? savedEvery : 30;
+md.onBeat = store.get('beat') === '1';
+
+// 重拍偵測：低頻（大鼓、貝斯，30–150 Hz）的能量突然比最近一秒的平均高出一截，就算一拍。
+// 用實際的功率來比，不用畫面那組 0–255 的對數刻度：那組刻度在大聲時會頂到上限，鼓點和貝斯分不出來。
+const beat = {
+  avg: 0,
+  prev: 0,
+  cool: 0,
+  reset() {
+    this.avg = this.prev = this.cool = 0;
+  },
+  detect(dt) {
+    const bins = audio.bass;
+    audio.pulse.getFloatFrequencyData(bins);
+    const hz = audio.ctx.sampleRate / audio.pulse.fftSize; // 每一格頻率的寬度
+    const from = Math.max(1, Math.round(30 / hz));
+    const to = Math.max(from, Math.round(150 / hz));
+    let power = 0;
+    for (let i = from; i <= to; i++) power += 10 ** (bins[i] / 10); // 分貝換回功率；完全無聲是 -Infinity，換算後是 0
+    this.cool -= dt;
+    const hit = this.cool <= 0 && power > 1e-4 && power > this.prev * 1.2 && power > this.avg * 1.4;
+    if (hit) this.cool = 0.25; // 同一拍不重複算
+    this.avg += (power - this.avg) * Math.min(1, dt);
+    this.prev = power;
+    return hit;
+  },
+};
+
+function autoSwitch(now, onBeat) {
+  if (md.locked) return;
+  const late = now - md.since - md.every * 1000;
+  if (late < 0) return;
+  if (!md.onBeat) randomPreset();
+  else if (onBeat) randomPreset(0.9);
+  else if (late > BEAT_WAIT) randomPreset();
+}
+
+function renderCycle() {
+  el.presetCycle.dataset.locked = String(md.locked);
+  el.cycleLabel.textContent = md.locked ? '自動切換 · 已鎖定' : '自動切換';
+  el.presetCycle.querySelectorAll('[data-every]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.every) === md.every)));
+  el.presetBeat.setAttribute('aria-pressed', String(md.onBeat));
+}
+
+el.presetCycle.addEventListener('click', (e) => {
+  const every = e.target.closest('[data-every]');
+  if (every) {
+    md.every = Number(every.dataset.every);
+    store.set('every', String(md.every));
+    // 選間隔就是想讓它自己換：鎖著的話順便解開，並從現在重新計時
+    if (md.locked) setLock(false);
+    md.since = performance.now();
+  } else if (e.target.closest('#presetBeat')) {
+    md.onBeat = !md.onBeat;
+    store.set('beat', md.onBeat ? '1' : '0');
+  }
+  renderCycle();
+});
 
 function renderPresetLabel() {
   const text = state.mode !== 'milkdrop' ? '磷光綠' : md.failed ? '無法使用' : md.keys[md.idx];
@@ -652,8 +802,8 @@ function setScope(scope) {
   el.presetTabs.querySelectorAll('[data-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === scope)));
   el.presetHint.textContent =
     scope === 'favs'
-      ? '停在這一頁時，自動輪播與 ← → 只會在最愛之間切換。點選特效一樣會鎖定。'
-      : '點選後會停在那個特效；按鎖頭解除，就恢復隨機輪播。';
+      ? '停在這一頁時，自動切換與 ← → 只會在最愛之間進行。點選特效一樣會鎖定。'
+      : '點選後會停在那個特效；按鎖頭解除，就恢復自動切換。';
   filterPresets();
 }
 
@@ -686,7 +836,7 @@ function closePresets() {
 
 const togglePresets = () => (el.presets.hidden ? openPresets() : closePresets());
 
-// 從選單挑的特效會鎖定，否則 24 秒後就被自動輪播換掉。
+// 從選單挑的特效會鎖定，否則過一會兒就被自動切換換掉。
 function pickPreset(index) {
   if (state.mode !== 'milkdrop') setMode('milkdrop');
   selectPreset(index, 1.2);
@@ -798,6 +948,7 @@ function renderReadout() {
   setTitle(state.source ? state.source.label : 'NO SIGNAL');
   if (!state.source) el.sub.textContent = '尚未選擇聲音來源';
   else if (state.source.kind === 'capture') el.sub.textContent = '正在讀取電腦播出的聲音';
+  else if (state.source.kind === 'mic') el.sub.textContent = state.source.detail || '正在聽現場的聲音';
   else if (!isFile) el.sub.textContent = '內建的合成節拍';
   subText = null; // 音檔的副標由 updateProgress 接手
   updateProgress();
@@ -862,18 +1013,20 @@ function frame(now) {
 
   let data = idle;
   let mode = 'scope'; // 沒有來源時畫一條帶雜訊的待機線
+  let onBeat = false;
   if (state.source) {
     audio.analyser.getByteFrequencyData(audio.freq);
     audio.analyser.getByteTimeDomainData(audio.wave);
     autoLevel(audio.wave, dt);
     data = { freq: audio.freq, wave: audio.wave, sampleRate: audio.ctx.sampleRate };
     mode = state.mode;
+    onBeat = beat.detect(dt);
   } else {
     for (let i = 0; i < idle.wave.length; i++) idle.wave[i] = 128 + (Math.random() * 3 - 1.5);
   }
 
   if (mode === 'milkdrop' && initMilkdrop()) {
-    if (!md.locked && now - md.since > 24000) randomPreset();
+    autoSwitch(now, onBeat);
     md.viz.render();
   } else if (mode === 'bars') {
     bars.draw(g, view.w, view.h, data, state.palette, dt);
@@ -907,6 +1060,8 @@ document.querySelectorAll('[data-source]').forEach((button) =>
       useDemo();
     } else if (button.dataset.source === 'capture') {
       useCapture();
+    } else if (button.dataset.source === 'mic') {
+      useMic();
     } else {
       ensureAudio(); // 趁還在點擊的當下建立，選完檔案才播得出聲音
       el.file.click();
@@ -1004,6 +1159,7 @@ buildPresetList();
 setScope(md.scope);
 el.presetFav.disabled = md.failed;
 el.presetLock.setAttribute('aria-pressed', String(md.locked));
+renderCycle();
 el.presetMenu.disabled = md.failed;
 setMode(state.mode);
 markCurrentPreset();
