@@ -1,0 +1,17 @@
+{
+  "name": "audio-visualizer",
+  "version": "1.0.0",
+  "description": "Phosphor：在瀏覽器裡執行的音樂視覺化工具",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/doto": "^5.3.1",
+    "butterchurn": "^2.6.7",
+    "butterchurn-presets": "^2.4.7"
+  },
+  "private": true
+}

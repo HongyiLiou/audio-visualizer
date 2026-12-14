@@ -1,0 +1,998 @@
+// Phosphor：把聲音畫成畫面。聲音來自擷取電腦正在播的聲音、自己電腦上的音檔，或內建的示範訊號。
+// 全部在瀏覽器裡完成：不連任何外部服務，聲音不存檔、不上傳。
+import { Bars, Scope, DEFAULT_PALETTE } from './visuals.js';
+
+const $ = (sel) => document.querySelector(sel);
+const el = {
+  gl: $('#gl'),
+  c2d: $('#c2d'),
+  deck: $('#deck'),
+  title: $('#title'),
+  titleText: $('#titleText'),
+  sub: $('#sub'),
+  meter: $('#meter'),
+  progress: $('#progress'),
+  seek: $('#seek'),
+  prev: $('#prev'),
+  toggle: $('#toggle'),
+  toggleIcon: $('#toggleIcon'),
+  next: $('#next'),
+  vol: $('#vol'),
+  volPop: $('#volPop'),
+  volRange: $('#volRange'),
+  volValue: $('#volValue'),
+  pname: $('#pname'),
+  presetLock: $('#presetLock'),
+  presetMenu: $('#presetMenu'),
+  presetFav: $('#presetFav'),
+  presetTabs: $('#presetTabs'),
+  presetHint: $('#presetHint'),
+  favCount: $('#favCount'),
+  presets: $('#presets'),
+  presetSearch: $('#presetSearch'),
+  presetList: $('#presetList'),
+  presetCount: $('#presetCount'),
+  toast: $('#toast'),
+  file: $('#file'),
+  player: $('#player'),
+};
+const g = el.c2d.getContext('2d');
+
+// 設定只存在這個瀏覽器裡。有些環境不給用 localStorage，那就當作沒有記憶，功能照常。
+const store = {
+  get(key) {
+    try {
+      return localStorage.getItem(`phosphor.${key}`);
+    } catch {
+      return null;
+    }
+  },
+  set(key, value) {
+    try {
+      localStorage.setItem(`phosphor.${key}`, value);
+    } catch {}
+  },
+};
+
+const MODES = ['milkdrop', 'bars', 'scope'];
+const state = {
+  mode: MODES.includes(store.get('mode')) ? store.get('mode') : 'milkdrop',
+  source: null, // { kind, label }
+  palette: DEFAULT_PALETTE,
+};
+
+// ── 提示訊息 ────────────────────────────────────────
+let toastTimer;
+function toast(message, ms = 5000) {
+  el.toast.textContent = message;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
+}
+
+// ── 音訊 ────────────────────────────────────────────
+// 所有來源都接到 tap，經過 level（自動增益）後分給自己的 analyser 與 MilkDrop。
+// 這條線不接喇叭；音檔另外有一條線直接接到喇叭。
+// 音量只作用在往喇叭的那條線（out），所以調小聲或靜音都不影響特效。
+const audio = { ctx: null, tap: null, level: null, analyser: null, freq: null, wave: null, stop: null, fileNode: null, out: null };
+
+// 有些音檔本身錄得很小聲，送進分析器的訊號太弱，特效就沒力。
+// 這裡追蹤最近幾秒的峰值，把它拉回固定的高度。只放大、不壓低。
+const agc = { env: 0, gain: 1 };
+
+function resetLevel() {
+  agc.env = 0;
+  agc.gain = 1;
+  audio.level?.gain.setValueAtTime(1, audio.ctx.currentTime);
+}
+
+function autoLevel(wave, dt) {
+  let peak = 0;
+  for (let i = 0; i < wave.length; i += 2) {
+    const v = Math.abs(wave[i] - 128);
+    if (v > peak) peak = v;
+  }
+  const raw = peak / 128 / agc.gain; // 放大前的峰值
+  agc.env = Math.max(raw, agc.env * Math.exp(-dt / 4));
+  if (agc.env < 0.004) return; // 幾乎沒聲音（例如暫停）時維持現狀，不去放大底噪
+  const want = Math.min(12, Math.max(1, 0.7 / agc.env));
+  // 訊號突然變大時要快點降下來，否則會頂到上限失真；變小時慢慢升就好
+  agc.gain += (want - agc.gain) * Math.min(1, dt * (want < agc.gain ? 6 : 1.2));
+  audio.level.gain.setTargetAtTime(agc.gain, audio.ctx.currentTime, 0.05);
+}
+
+// 要在使用者點擊的當下呼叫，之後才不會被自動播放政策擋住。
+function ensureAudio() {
+  if (audio.ctx) {
+    audio.ctx.resume().catch(() => {});
+    return;
+  }
+  const ctx = new AudioContext();
+  const tap = ctx.createGain();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 4096;
+  analyser.smoothingTimeConstant = 0.74;
+  analyser.minDecibels = -88;
+  analyser.maxDecibels = -16;
+  const level = ctx.createGain();
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  tap.connect(level);
+  level.connect(analyser);
+  analyser.connect(mute);
+  mute.connect(ctx.destination); // 靜音接到輸出，確保整條線路會被持續運算
+  Object.assign(audio, {
+    ctx,
+    tap,
+    level,
+    analyser,
+    freq: new Uint8Array(analyser.frequencyBinCount),
+    wave: new Uint8Array(analyser.fftSize),
+  });
+}
+
+function setSource(kind, label, stop) {
+  resetLevel();
+  audio.stop = stop;
+  state.source = { kind, label };
+  document.body.dataset.source = kind;
+  renderReadout();
+  syncDeckHeight();
+  wake();
+}
+
+function stopSource() {
+  audio.stop?.();
+  audio.stop = null;
+  state.source = null;
+  delete document.body.dataset.source;
+  scope.reset();
+  closeVolume();
+  renderReadout();
+  syncDeckHeight();
+  wake();
+}
+
+// ── 擷取系統或分頁音訊 ──────────────────────────────
+// 聲音留在原本的地方播，這裡只即時讀取來畫圖：不存檔、不轉播、不送到喇叭。
+// 有些環境（被嵌在別的網頁裡、公司政策關閉螢幕分享）瀏覽器會直接拒絕，連詢問視窗都不會出現。
+// 這裡不預先猜測：每次按下都真的去問，被拒絕了才在選項上標示原因，而且之後仍然可以再按。
+const CAPTURE_STATUS = {
+  unsupported: ['瀏覽器不支援', '這個瀏覽器或開啟方式不支援擷取音訊，請改用電腦版的 Chrome 或 Edge。'],
+  blocked: ['剛才被拒絕', '瀏覽器沒有詢問就直接拒絕了擷取。可能是瀏覽器或公司的設定不允許分享螢幕，或這一頁被嵌在別的網頁裡；請直接開啟這一頁後再按一次。'],
+};
+
+function markCapture(status) {
+  const button = $('[data-source="capture"]');
+  const info = CAPTURE_STATUS[status];
+  if (!button || !info) return;
+  button.dataset.capture = status;
+  $('#captureTag').hidden = false;
+  $('#captureTag').textContent = info[0];
+  $('#captureNote').textContent = info[1];
+}
+
+async function useCapture() {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    markCapture('unsupported');
+    toast(CAPTURE_STATUS.unsupported[1], 9000);
+    return;
+  }
+  ensureAudio();
+  let stream;
+  const asked = performance.now();
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true, // 瀏覽器規定一定要連畫面一起要，拿到後不使用
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      systemAudio: 'include',
+      selfBrowserSurface: 'exclude',
+    });
+  } catch (err) {
+    if (err.name !== 'NotAllowedError') {
+      toast(`無法開始擷取：${err.message}`, 8000);
+    } else if (performance.now() - asked < 400) {
+      // 使用者自己按取消不會這麼快；瞬間被拒絕代表是環境不允許
+      markCapture('blocked');
+      toast(`擷取被瀏覽器直接拒絕（${err.message || err.name}）。`, 9000);
+    }
+    return;
+  }
+  if (!stream.getAudioTracks().length) {
+    stream.getTracks().forEach((t) => t.stop());
+    toast('沒有收到音訊。請重試，選「整個螢幕」或某個分頁，並勾選分享音訊；選單一視窗是沒有聲音的。', 10000);
+    return;
+  }
+  stopSource();
+  stream.getVideoTracks().forEach((t) => (t.enabled = false));
+  const node = audio.ctx.createMediaStreamSource(stream);
+  node.connect(audio.tap);
+  const stop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    node.disconnect();
+  };
+  // 使用者按下瀏覽器的「停止分享」時回到來源選擇
+  stream.getTracks().forEach((t) =>
+    t.addEventListener('ended', () => {
+      if (audio.stop === stop) {
+        stopSource();
+        toast('已停止分享音訊。');
+      }
+    }),
+  );
+  setSource('capture', '系統／分頁音訊', stop);
+}
+
+// ── 音檔 ────────────────────────────────────────────
+// 一次選多個檔案就依序播放，播完回到第一首；只有一個檔案就單曲循環。
+const tracks = { list: [], at: 0, url: null, failures: 0 };
+const AUDIO_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba)$/i;
+const trackName = (file) => file.name.replace(/\.[^.]+$/, '');
+
+function useFiles(files) {
+  const picked = [...(files ?? [])].filter((f) => f.type.startsWith('audio/') || AUDIO_NAME.test(f.name));
+  if (!picked.length) {
+    if (files?.length) toast('這不是音訊檔。');
+    return;
+  }
+  ensureAudio();
+  stopSource();
+  if (!audio.fileNode) {
+    audio.fileNode = audio.ctx.createMediaElementSource(el.player);
+    audio.out = audio.ctx.createGain();
+    audio.out.gain.value = vol.value / 100;
+    audio.fileNode.connect(audio.out).connect(audio.ctx.destination); // 音檔要自己播出聲音
+  }
+  audio.fileNode.connect(audio.tap);
+  picked.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  tracks.list = picked;
+  tracks.failures = 0;
+  setSource('file', trackName(picked[0]), () => {
+    el.player.pause();
+    el.player.removeAttribute('src');
+    el.player.load();
+    if (tracks.url) URL.revokeObjectURL(tracks.url);
+    tracks.url = null;
+    tracks.list = [];
+    audio.fileNode.disconnect(audio.tap);
+  });
+  playAt(0);
+}
+
+function playAt(index) {
+  const count = tracks.list.length;
+  if (!count) return;
+  tracks.at = ((index % count) + count) % count;
+  if (tracks.url) URL.revokeObjectURL(tracks.url);
+  tracks.url = URL.createObjectURL(tracks.list[tracks.at]);
+  el.player.src = tracks.url;
+  el.player.loop = count === 1;
+  state.source.label = trackName(tracks.list[tracks.at]);
+  renderReadout();
+  play();
+}
+
+async function play() {
+  try {
+    await audio.ctx.resume();
+    await el.player.play();
+  } catch (err) {
+    // 換下一首時上一個 play() 會被中斷，那不是錯誤；檔案壞掉則由下面的 error 事件處理
+    if (err.name === 'NotAllowedError') toast('瀏覽器需要你按一下播放鍵才會出聲。');
+  }
+}
+
+const togglePlay = () => (el.player.paused ? play() : el.player.pause());
+
+el.player.addEventListener('playing', () => (tracks.failures = 0));
+['play', 'pause', 'playing'].forEach((type) => el.player.addEventListener(type, renderReadout));
+el.player.addEventListener('ended', () => playAt(tracks.at + 1)); // 單曲循環時不會觸發
+el.player.addEventListener('error', () => {
+  if (state.source?.kind !== 'file' || !el.player.getAttribute('src')) return;
+  const name = state.source.label;
+  // 清單裡還有別的檔案就跳過這一個；全部都不能播就停下來
+  if (++tracks.failures < tracks.list.length) {
+    toast(`「${name}」無法播放，已跳過。`);
+    playAt(tracks.at + 1);
+  } else {
+    stopSource();
+    toast(tracks.failures > 1 ? '選的檔案都無法播放，可能是瀏覽器不支援的格式。' : `「${name}」無法播放，可能是瀏覽器不支援的格式。`, 7000);
+  }
+});
+
+// 內建的合成節拍，只送進分析器、不送到喇叭。
+function useDemo() {
+  ensureAudio();
+  stopSource();
+  const ctx = audio.ctx;
+  const out = ctx.createGain();
+  out.gain.value = 0.9;
+  out.connect(audio.tap);
+
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+  const kick = (t) => {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    amp.gain.setValueAtTime(1, t);
+    amp.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+    osc.connect(amp).connect(out);
+    osc.start(t);
+    osc.stop(t + 0.34);
+  };
+  const hit = (t, freq, q, dur, vol) => {
+    const src = ctx.createBufferSource();
+    const band = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
+    src.buffer = noise;
+    band.type = 'bandpass';
+    band.frequency.value = freq;
+    band.Q.value = q;
+    amp.gain.setValueAtTime(vol, t);
+    amp.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(band).connect(amp).connect(out);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  };
+  const bass = (t, semi) => {
+    const osc = ctx.createOscillator();
+    const low = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 55 * 2 ** (semi / 12);
+    low.type = 'lowpass';
+    low.frequency.setValueAtTime(1800, t);
+    low.frequency.exponentialRampToValueAtTime(220, t + 0.16);
+    amp.gain.setValueAtTime(0.38, t);
+    amp.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    osc.connect(low).connect(amp).connect(out);
+    osc.start(t);
+    osc.stop(t + 0.22);
+  };
+  const pad = (t, dur) => {
+    [0, 7, 15, 22].forEach((semi, i) => {
+      const osc = ctx.createOscillator();
+      const low = ctx.createBiquadFilter();
+      const amp = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 220 * 2 ** (semi / 12);
+      osc.detune.value = (i % 2 ? 1 : -1) * 7;
+      low.type = 'lowpass';
+      low.frequency.setValueAtTime(400, t);
+      low.frequency.linearRampToValueAtTime(2800, t + dur / 2);
+      low.frequency.linearRampToValueAtTime(400, t + dur);
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.linearRampToValueAtTime(0.07, t + dur * 0.3);
+      amp.gain.linearRampToValueAtTime(0.0001, t + dur);
+      osc.connect(low).connect(amp).connect(out);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+    });
+  };
+
+  const line = [0, 0, 12, 0, 7, 0, 10, 12, 0, 0, 12, 0, 5, 7, 3, 0];
+  const sixteenth = 60 / 118 / 4;
+  let step = 0;
+  let next = ctx.currentTime + 0.08;
+  // 一次往後排 1.2 秒：分頁在背景時計時器會變慢，預排多一點才不會斷拍
+  const tick = () => {
+    while (next < ctx.currentTime + 1.2) {
+      const s = step % 16;
+      if (s % 4 === 0) kick(next);
+      if (s % 4 === 2) hit(next, 9000, 1.2, 0.05, 0.3);
+      if (s === 4 || s === 12) hit(next, 1900, 0.8, 0.16, 0.5);
+      bass(next, line[s]);
+      if (step % 32 === 0) pad(next, sixteenth * 32);
+      step++;
+      next += sixteenth;
+    }
+  };
+  tick();
+  const timer = setInterval(tick, 200);
+  setSource('demo', '示範訊號（無聲）', () => {
+    clearInterval(timer);
+    out.disconnect();
+  });
+}
+
+// ── 畫面 ────────────────────────────────────────────
+const bars = new Bars();
+const scope = new Scope();
+const view = { w: 0, h: 0 };
+
+// MilkDrop 的運算量跟解析度成正比，長邊最多算到 1920，再由 CSS 拉滿。
+function milkdropSize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const scale = Math.min(1, 1920 / (Math.max(view.w, view.h) * dpr));
+  return [Math.max(2, Math.round(view.w * dpr * scale)), Math.max(2, Math.round(view.h * dpr * scale))];
+}
+
+// 特效清單與提示訊息靠這個高度避開面板。窄畫面時面板在選好來源前是收起來的，所以來源一變就要重量。
+function syncDeckHeight() {
+  document.documentElement.style.setProperty('--deck-h', `${el.deck.offsetHeight}px`);
+}
+
+function resize() {
+  view.w = innerWidth;
+  view.h = innerHeight;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  el.c2d.width = Math.round(view.w * dpr);
+  el.c2d.height = Math.round(view.h * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  scope.reset();
+  syncDeckHeight();
+  if (md.viz) {
+    const [w, h] = milkdropSize();
+    el.gl.width = w;
+    el.gl.height = h;
+    md.viz.setRendererSize(w, h);
+  }
+  fitTitle();
+}
+
+// ── MilkDrop（Butterchurn）──────────────────────────
+const md = {
+  viz: null,
+  presets: {},
+  keys: [],
+  idx: 0,
+  since: 0,
+  failed: false,
+  locked: store.get('lock') === '1',
+  scope: store.get('scope') === 'favs' ? 'favs' : 'all', // 輪播範圍
+};
+
+// 特效清單不依賴音訊，啟動時就先讀進來，選單在選來源之前也能用。
+// 上次鎖定的特效會還原；沒鎖定就隨機挑一個開始。
+try {
+  const pack = window.butterchurnPresets?.default ?? window.butterchurnPresets;
+  md.presets = pack.getPresets();
+  md.keys = Object.keys(md.presets).sort((a, b) => a.localeCompare(b));
+  const saved = md.locked ? md.keys.indexOf(store.get('preset')) : -1;
+  md.idx = saved >= 0 ? saved : Math.floor(Math.random() * md.keys.length);
+} catch (err) {
+  console.error('讀不到 MilkDrop 特效清單', err);
+  md.failed = true;
+}
+
+// 最愛以特效名稱存在 localStorage；清單裡已經不存在的名稱會被略過。
+const favs = new Set();
+try {
+  for (const key of JSON.parse(store.get('favs') || '[]')) if (key in md.presets) favs.add(key);
+} catch {}
+
+// 自動輪播與 ←/→ 會走過的特效。範圍選「最愛」但一個最愛都沒有時，退回全部。
+function presetPool() {
+  if (md.scope === 'favs' && favs.size) return md.keys.flatMap((key, i) => (favs.has(key) ? [i] : []));
+  return md.keys.map((_, i) => i);
+}
+
+function initMilkdrop() {
+  if (md.viz) return true;
+  if (md.failed) return false;
+  try {
+    const lib = window.butterchurn?.default ?? window.butterchurn;
+    const [w, h] = milkdropSize();
+    el.gl.width = w;
+    el.gl.height = h;
+    md.viz = lib.createVisualizer(audio.ctx, el.gl, { width: w, height: h, pixelRatio: 1, textureRatio: 1 });
+    md.viz.connectAudio(audio.level);
+    selectPreset(md.idx, 0);
+    return true;
+  } catch (err) {
+    console.error('MilkDrop 初始化失敗', err);
+    md.viz = null;
+    md.failed = true;
+    closePresets();
+    el.presetMenu.disabled = true;
+    el.presetFav.disabled = true;
+    toast('這台裝置無法啟用 MilkDrop 特效（需要 WebGL 2），已改用頻譜模式。', 8000);
+    setMode('bars');
+    return false;
+  }
+}
+
+// 切到指定的特效。MilkDrop 還沒啟動時只記下選擇，啟動後會從它開始。
+function selectPreset(index, blend = 2.4) {
+  if (!md.keys.length) return;
+  md.idx = ((index % md.keys.length) + md.keys.length) % md.keys.length;
+  const key = md.keys[md.idx];
+  store.set('preset', key);
+  if (md.viz) {
+    md.viz.loadPreset(md.presets[key], blend);
+    md.since = performance.now();
+  }
+  renderPresetLabel();
+  markCurrentPreset();
+}
+
+// 在輪播範圍內往前或往後一個。目前的特效不在範圍內時，跳到順序上最接近的那個。
+function loadPreset(delta, blend) {
+  const pool = presetPool();
+  if (!pool.length) return;
+  const at = pool.indexOf(md.idx);
+  let to;
+  if (at >= 0) to = pool[(at + delta + pool.length) % pool.length];
+  else if (delta > 0) to = pool.find((i) => i > md.idx) ?? pool[0];
+  else to = pool.findLast((i) => i < md.idx) ?? pool[pool.length - 1];
+  selectPreset(to, blend);
+}
+
+function setLock(locked) {
+  md.locked = locked;
+  md.since = performance.now();
+  store.set('lock', locked ? '1' : '0');
+  el.presetLock.setAttribute('aria-pressed', String(locked));
+}
+
+function randomPreset() {
+  const others = presetPool().filter((i) => i !== md.idx);
+  if (others.length) selectPreset(others[Math.floor(Math.random() * others.length)]);
+  else md.since = performance.now(); // 範圍內只有目前這一個，不用換
+}
+
+function renderPresetLabel() {
+  const text = state.mode !== 'milkdrop' ? '磷光綠' : md.failed ? '無法使用' : md.keys[md.idx];
+  el.pname.textContent = text;
+  el.pname.title = text;
+}
+
+function setMode(mode) {
+  if (mode === 'milkdrop' && md.failed) mode = 'bars';
+  state.mode = mode;
+  store.set('mode', mode);
+  document.body.dataset.mode = mode;
+  document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+  scope.reset();
+  renderPresetLabel();
+}
+
+// ── 特效選單 ────────────────────────────────────────
+const presetItems = []; // { li, button, star, key, text }
+const STAR_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.4 1.2 6.2L12 17.1 6.4 20.1l1.2-6.2L3 9.5l6.3-.8z"/></svg>';
+
+function buildPresetList() {
+  const frag = document.createDocumentFragment();
+  md.keys.forEach((key, index) => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pick';
+    button.dataset.index = index;
+    button.title = key;
+    // 名稱慣例是「作者 - 標題」，把作者標成較淡的前綴
+    const cut = key.indexOf(' - ');
+    if (cut > 0) {
+      const by = document.createElement('span');
+      by.className = 'by';
+      by.textContent = key.slice(0, cut);
+      button.append(by, key.slice(cut + 3));
+    } else {
+      button.textContent = key;
+    }
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'star';
+    star.dataset.fav = index;
+    star.innerHTML = STAR_ICON;
+    star.setAttribute('aria-pressed', String(favs.has(key)));
+    star.title = favs.has(key) ? '移出最愛' : '加入最愛';
+    li.append(button, star);
+    frag.append(li);
+    presetItems.push({ li, button, star, key, text: key.toLowerCase() });
+  });
+  const empty = document.createElement('li');
+  empty.className = 'empty';
+  empty.hidden = true;
+  frag.append(empty);
+  el.presetList.append(frag);
+  filterPresets();
+}
+
+function filterPresets() {
+  const words = el.presetSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const favOnly = md.scope === 'favs';
+  let shown = 0;
+  for (const item of presetItems) {
+    const match = (!favOnly || favs.has(item.key)) && words.every((word) => item.text.includes(word));
+    item.li.hidden = !match;
+    if (match) shown++;
+  }
+  const empty = el.presetList.querySelector('.empty');
+  empty.hidden = shown > 0;
+  empty.textContent =
+    favOnly && !favs.size ? '還沒有最愛。點特效右邊的星號，或按 S 把目前的特效加進來。' : '找不到符合的特效。';
+  const total = favOnly ? favs.size : presetItems.length;
+  el.presetCount.textContent = words.length ? `${shown} / ${total}` : String(total);
+}
+
+function renderFavState() {
+  el.favCount.textContent = favs.size;
+  el.presetFav.setAttribute('aria-pressed', String(favs.has(md.keys[md.idx])));
+}
+
+function toggleFav(index, announce = false) {
+  const item = presetItems[index];
+  if (!item) return;
+  const on = !favs.has(item.key);
+  if (on) favs.add(item.key);
+  else favs.delete(item.key);
+  store.set('favs', JSON.stringify([...favs]));
+  item.star.setAttribute('aria-pressed', String(on));
+  item.star.title = on ? '移出最愛' : '加入最愛';
+  renderFavState();
+  filterPresets();
+  if (announce) toast(on ? `已加入最愛：${item.key}` : `已移出最愛：${item.key}`, 1800);
+}
+
+// 分頁同時決定清單顯示什麼，以及自動輪播與 ←/→ 的範圍。
+function setScope(scope) {
+  md.scope = scope;
+  store.set('scope', scope);
+  el.presetTabs.querySelectorAll('[data-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === scope)));
+  el.presetHint.textContent =
+    scope === 'favs'
+      ? '停在這一頁時，自動輪播與 ← → 只會在最愛之間切換。點選特效一樣會鎖定。'
+      : '點選後會停在那個特效；按鎖頭解除，就恢復隨機輪播。';
+  filterPresets();
+}
+
+function markCurrentPreset() {
+  el.presetList.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  const current = presetItems[md.idx]?.button;
+  if (!current) return;
+  current.setAttribute('aria-current', 'true');
+  renderFavState();
+  if (!el.presets.hidden) current.scrollIntoView({ block: 'nearest' });
+}
+
+function openPresets() {
+  if (md.failed || !presetItems.length) return;
+  closeVolume();
+  el.presets.hidden = false;
+  el.presetMenu.setAttribute('aria-expanded', 'true');
+  presetItems[md.idx]?.button.scrollIntoView({ block: 'center' });
+  el.presetSearch.focus();
+  el.presetSearch.select();
+  wake();
+}
+
+function closePresets() {
+  if (el.presets.hidden) return;
+  el.presets.hidden = true;
+  el.presetMenu.setAttribute('aria-expanded', 'false');
+  wake();
+}
+
+const togglePresets = () => (el.presets.hidden ? openPresets() : closePresets());
+
+// 從選單挑的特效會鎖定，否則 24 秒後就被自動輪播換掉。
+function pickPreset(index) {
+  if (state.mode !== 'milkdrop') setMode('milkdrop');
+  selectPreset(index, 1.2);
+  setLock(true);
+}
+
+el.presetMenu.addEventListener('click', togglePresets);
+el.pname.addEventListener('click', togglePresets);
+el.presetSearch.addEventListener('input', filterPresets);
+el.presetFav.addEventListener('click', () => toggleFav(md.idx));
+el.presetTabs.addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-scope]');
+  if (tab) setScope(tab.dataset.scope);
+});
+el.presetList.addEventListener('click', (e) => {
+  const star = e.target.closest('button[data-fav]');
+  if (star) {
+    toggleFav(Number(star.dataset.fav));
+    return;
+  }
+  const button = e.target.closest('button[data-index]');
+  if (button) pickPreset(Number(button.dataset.index));
+});
+el.presets.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closePresets();
+    el.presetMenu.focus();
+    return;
+  }
+  const visible = presetItems.filter((item) => !item.li.hidden).map((item) => item.button);
+  if (!visible.length) return;
+  if (e.key === 'Enter' && e.target === el.presetSearch) {
+    pickPreset(Number(visible[0].dataset.index));
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const at = visible.indexOf(document.activeElement);
+    let to;
+    if (at < 0) {
+      // 從搜尋框往下：先落在目前的特效上，沒有就落在第一個
+      const current = presetItems[md.idx].button;
+      to = e.key === 'ArrowDown' ? (visible.includes(current) ? current : visible[0]) : visible[visible.length - 1];
+    } else {
+      to = visible[Math.max(0, Math.min(visible.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+    }
+    to.focus();
+  }
+});
+addEventListener('mousedown', (e) => {
+  if (el.presets.hidden) return;
+  if (el.presets.contains(e.target) || el.presetMenu.contains(e.target) || el.pname.contains(e.target)) return;
+  closePresets();
+});
+
+// ── 面板顯示 ────────────────────────────────────────
+const METER_SEGMENTS = 28;
+for (let i = 0; i < METER_SEGMENTS; i++) {
+  const seg = document.createElement('i');
+  if (i >= METER_SEGMENTS - 5) seg.className = 'hot';
+  el.meter.append(seg);
+}
+let meterLevel = 0;
+let meterLit = 0;
+function updateMeter(wave, dt) {
+  let sum = 0;
+  for (let i = 0; i < wave.length; i += 4) {
+    const v = (wave[i] - 128) / 128;
+    sum += v * v;
+  }
+  const target = Math.min(1, Math.sqrt(sum / (wave.length / 4)) * 3.2);
+  meterLevel = target > meterLevel ? target : Math.max(target, meterLevel - dt * 1.6);
+  const lit = Math.round(meterLevel * METER_SEGMENTS);
+  if (lit === meterLit) return;
+  const segs = el.meter.children;
+  for (let i = Math.min(lit, meterLit); i < Math.max(lit, meterLit); i++) segs[i].classList.toggle('on', i < lit);
+  meterLit = lit;
+}
+
+function fitTitle() {
+  const over = el.titleText.offsetWidth - el.title.clientWidth;
+  if (over > 4) {
+    el.title.style.setProperty('--shift', `${-over - 8}px`);
+    el.title.style.setProperty('--dur', `${Math.max(6, over / 22)}s`);
+    el.title.classList.add('scroll');
+  } else {
+    el.title.classList.remove('scroll');
+  }
+}
+
+function setTitle(text) {
+  if (el.titleText.textContent === text) return;
+  el.titleText.textContent = text;
+  requestAnimationFrame(fitTitle);
+}
+
+const clock = (seconds) => {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function renderReadout() {
+  const isFile = state.source?.kind === 'file';
+  const several = isFile && tracks.list.length > 1;
+  el.toggle.disabled = !isFile;
+  el.vol.disabled = !isFile;
+  el.prev.disabled = !several;
+  el.next.disabled = !several;
+  el.seek.hidden = !isFile;
+  el.toggleIcon.setAttribute('d', isFile && !el.player.paused ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
+  setTitle(state.source ? state.source.label : 'NO SIGNAL');
+  if (!state.source) el.sub.textContent = '尚未選擇聲音來源';
+  else if (state.source.kind === 'capture') el.sub.textContent = '正在讀取電腦播出的聲音';
+  else if (!isFile) el.sub.textContent = '內建的合成節拍';
+  subText = null; // 音檔的副標由 updateProgress 接手
+  updateProgress();
+}
+
+// 進度條與時間每一格畫面都會算，但文字只有變了才寫回去。
+let subText = null;
+function updateProgress() {
+  let ratio = 0;
+  if (state.source?.kind === 'file') {
+    const { currentTime, duration } = el.player;
+    const known = Number.isFinite(duration) && duration > 0;
+    if (known) ratio = Math.min(1, currentTime / duration);
+    const place = tracks.list.length > 1 ? `第 ${tracks.at + 1} / ${tracks.list.length} 首 · ` : '';
+    const text = `${place}${clock(currentTime)}${known ? ` / ${clock(duration)}` : ''}${el.player.paused ? ' · 已暫停' : ''}`;
+    if (text !== subText) el.sub.textContent = subText = text;
+  }
+  el.progress.style.width = `${(ratio * 100).toFixed(2)}%`;
+}
+
+// ── 音量 ────────────────────────────────────────────
+// 只調這一頁播出的音量，不影響特效。
+const savedVolume = Number(store.get('volume') ?? 80);
+const vol = { value: Number.isFinite(savedVolume) ? Math.max(0, Math.min(100, savedVolume)) : 80 };
+
+function setVolume(percent, save = true) {
+  vol.value = Math.max(0, Math.min(100, Math.round(percent)));
+  audio.out?.gain.setTargetAtTime(vol.value / 100, audio.ctx.currentTime, 0.02);
+  el.volRange.value = vol.value;
+  el.volValue.textContent = vol.value;
+  el.vol.dataset.level = vol.value === 0 ? 'mute' : vol.value < 50 ? 'low' : 'high';
+  if (save) store.set('volume', String(vol.value));
+}
+
+function openVolume() {
+  closePresets();
+  el.volPop.hidden = false;
+  el.vol.setAttribute('aria-expanded', 'true');
+  const button = el.vol.getBoundingClientRect();
+  const width = el.volPop.offsetWidth;
+  el.volPop.style.left = `${Math.max(12, Math.min(innerWidth - width - 12, button.left + button.width / 2 - width / 2))}px`;
+  el.volPop.style.bottom = `${innerHeight - button.top + 12}px`;
+  el.volRange.focus();
+  wake();
+}
+
+function closeVolume() {
+  if (el.volPop.hidden) return;
+  el.volPop.hidden = true;
+  el.vol.setAttribute('aria-expanded', 'false');
+  wake();
+}
+
+// ── 主迴圈 ──────────────────────────────────────────
+const idle = { freq: new Uint8Array(2048), wave: new Uint8Array(4096), sampleRate: 48000 };
+let last = performance.now();
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+
+  let data = idle;
+  let mode = 'scope'; // 沒有來源時畫一條帶雜訊的待機線
+  if (state.source) {
+    audio.analyser.getByteFrequencyData(audio.freq);
+    audio.analyser.getByteTimeDomainData(audio.wave);
+    autoLevel(audio.wave, dt);
+    data = { freq: audio.freq, wave: audio.wave, sampleRate: audio.ctx.sampleRate };
+    mode = state.mode;
+  } else {
+    for (let i = 0; i < idle.wave.length; i++) idle.wave[i] = 128 + (Math.random() * 3 - 1.5);
+  }
+
+  if (mode === 'milkdrop' && initMilkdrop()) {
+    if (!md.locked && now - md.since > 24000) randomPreset();
+    md.viz.render();
+  } else if (mode === 'bars') {
+    bars.draw(g, view.w, view.h, data, state.palette, dt);
+  } else if (mode === 'scope') {
+    scope.draw(g, view.w, view.h, data, state.palette, dt, !state.source);
+  }
+  const canvas = mode === 'milkdrop' && md.viz ? 'gl' : '2d';
+  if (document.body.dataset.view !== canvas) document.body.dataset.view = canvas;
+
+  updateMeter(data.wave, dt);
+  updateProgress();
+}
+
+// ── 閒置時收起面板 ──────────────────────────────────
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if (!state.source) return;
+  idleTimer = setTimeout(() => {
+    if (!el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover')) return wake();
+    document.body.classList.add('idle');
+  }, 3500);
+}
+['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((type) => addEventListener(type, wake, { passive: true }));
+
+// ── 事件 ────────────────────────────────────────────
+document.querySelectorAll('[data-source]').forEach((button) =>
+  button.addEventListener('click', () => {
+    if (button.dataset.source === 'demo') {
+      useDemo();
+    } else if (button.dataset.source === 'capture') {
+      useCapture();
+    } else {
+      ensureAudio(); // 趁還在點擊的當下建立，選完檔案才播得出聲音
+      el.file.click();
+    }
+  }),
+);
+el.file.addEventListener('change', () => {
+  useFiles(el.file.files);
+  el.file.value = '';
+});
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  useFiles(e.dataTransfer?.files);
+});
+
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+$('#presetPrev').addEventListener('click', () => loadPreset(-1));
+$('#presetNext').addEventListener('click', () => loadPreset(1));
+const toggleLock = () => setLock(!md.locked);
+el.presetLock.addEventListener('click', toggleLock);
+
+$('#swap').addEventListener('click', stopSource);
+function toggleFullscreen() {
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+    return;
+  }
+  const request = document.documentElement.requestFullscreen?.();
+  if (!request) toast('這個環境不支援全螢幕。', 3000);
+  else request.catch(() => toast('這個環境不允許全螢幕。', 3000));
+}
+$('#full').addEventListener('click', toggleFullscreen);
+
+el.prev.addEventListener('click', () => playAt(tracks.at - 1));
+el.next.addEventListener('click', () => playAt(tracks.at + 1));
+el.toggle.addEventListener('click', togglePlay);
+el.seek.addEventListener('click', (e) => {
+  const { duration } = el.player;
+  if (!Number.isFinite(duration) || duration <= 0) return;
+  const box = el.seek.getBoundingClientRect();
+  el.player.currentTime = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * duration;
+});
+
+el.vol.addEventListener('click', () => (el.volPop.hidden ? openVolume() : closeVolume()));
+el.volRange.addEventListener('input', () => setVolume(Number(el.volRange.value)));
+el.volPop.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  closeVolume();
+  el.vol.focus();
+});
+for (const target of [el.vol, el.volPop]) {
+  target.addEventListener(
+    'wheel',
+    (e) => {
+      if (el.vol.disabled) return;
+      e.preventDefault();
+      setVolume(vol.value + (e.deltaY < 0 ? 5 : -5));
+    },
+    { passive: false },
+  );
+}
+addEventListener('mousedown', (e) => {
+  if (!el.volPop.hidden && !el.volPop.contains(e.target) && !el.vol.contains(e.target)) closeVolume();
+});
+addEventListener('resize', closeVolume);
+
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement) return; // 在搜尋框打字或拖音量時不觸發快捷鍵
+  const key = e.key.toLowerCase();
+  const isFile = state.source?.kind === 'file';
+  if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
+  else if (key === 'f') toggleFullscreen();
+  else if (key === 'l') toggleLock();
+  else if (key === ' ' && isFile && !(e.target instanceof HTMLButtonElement)) {
+    e.preventDefault(); // 焦點在按鈕上時，空白鍵本來就會按下那顆按鈕
+    togglePlay();
+  } else if ((key === 'arrowup' || key === 'arrowdown') && isFile && !e.target.closest?.('#presets')) {
+    e.preventDefault();
+    setVolume(vol.value + (key === 'arrowup' ? 5 : -5));
+    toast(`音量 ${vol.value}`, 900); // 面板收起來時也看得到
+  } else if (key === 's' && !md.failed) toggleFav(md.idx, true);
+  else if (key === 'p') {
+    e.preventDefault(); // 不然這個 p 會被打進剛取得焦點的搜尋框
+    togglePresets();
+  } else if (state.mode === 'milkdrop' && (key === 'arrowright' || key === 'n')) loadPreset(1);
+  else if (state.mode === 'milkdrop' && key === 'arrowleft') loadPreset(-1);
+});
+
+addEventListener('resize', resize);
+
+// ── 啟動 ────────────────────────────────────────────
+buildPresetList();
+setScope(md.scope);
+el.presetFav.disabled = md.failed;
+el.presetLock.setAttribute('aria-pressed', String(md.locked));
+el.presetMenu.disabled = md.failed;
+setMode(state.mode);
+markCurrentPreset();
+setVolume(vol.value, false);
+resize();
+renderReadout();
+requestAnimationFrame(frame);
+document.fonts?.ready.then(resize);

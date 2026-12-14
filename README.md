@@ -1,0 +1,70 @@
+# Phosphor 音樂視覺化
+
+在瀏覽器裡執行的音樂視覺化工具。畫面會跟著聲音的節奏與頻率即時變化，有 MilkDrop 特效、頻譜、波形三種模式，可以從一百個特效裡搜尋、挑選並加入最愛。
+
+聲音有三種來源：
+
+1. **擷取系統或分頁音訊**：音樂留在原本的地方播，這一頁只負責畫面。
+2. **開啟音檔**：選一個或多個音檔，或直接把檔案拖進來。
+3. **示範訊號**：內建的合成節拍，用來先看看特效。
+
+全部在瀏覽器裡完成：不連任何外部服務，聲音只會即時讀取，不存檔、不上傳。
+
+## 使用
+
+用電腦版的 Chrome 或 Edge 開啟頁面，選一個聲音來源。
+
+擷取音訊時，瀏覽器會跳出選擇分享內容的視窗：選「整個螢幕」或某個分頁，並勾選分享音訊。選單一視窗是沒有聲音的。擷取必須透過 HTTPS 或本機開啟，而且頁面不能被嵌在別的網頁裡。
+
+| 按鍵 | 功能 |
+| --- | --- |
+| `1` `2` `3` | MilkDrop／頻譜／波形 |
+| `P` | 特效清單 |
+| `←` `→` `N` | 上一個／下一個特效 |
+| `L` | 鎖定目前的特效 |
+| `S` | 加入或移出最愛 |
+| `F` | 全螢幕 |
+| `空白鍵` | 播放／暫停（開啟音檔時） |
+| `↑` `↓` | 音量（開啟音檔時） |
+
+## 資料夾
+
+| 路徑 | 內容 |
+| --- | --- |
+| `src/` | 原始碼：頁面、樣式、程式 |
+| `docs/` | 打包好的網站，GitHub Pages 發佈這個資料夾 |
+| `build.mjs` | 把 `src/` 打包成 `docs/index.html` |
+| `server.mjs` | 只綁定本機的預覽伺服器 |
+
+`docs/index.html` 把樣式、程式、函式庫與字型全部內嵌，不依賴任何外部網址，也可以單獨傳給別人直接開啟。
+
+## 開發
+
+需要 Node.js 18 以上。
+
+```
+npm install
+npm run build
+npm start
+```
+
+改了 `src/` 之後要重新執行 `npm run build`，再把 `docs/` 一起提交。預覽網址是 `http://127.0.0.1:4810/`。
+
+## 發佈到 GitHub Pages
+
+1. 把這個資料夾推到 GitHub 的 repository。
+2. 到 Settings → Pages，Source 選「Deploy from a branch」，分支選 `main`、資料夾選 `/docs`。
+3. 同一頁勾選「Enforce HTTPS」。
+
+GitHub Pages 的網站是公開的，任何拿到網址的人都能開啟。
+
+## 第三方元件
+
+| 元件 | 授權 |
+| --- | --- |
+| [Butterchurn](https://github.com/jberg/butterchurn) | MIT |
+| [Butterchurn Presets](https://github.com/jberg/butterchurn-presets) | MIT |
+| [Doto](https://github.com/oliverlalan/Doto) | SIL Open Font License 1.1 |
+| [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | SIL Open Font License 1.1 |
+
+完整的著作權與授權文字在 `docs/THIRD-PARTY-NOTICES.txt`，同一份內容也寫在 `docs/index.html` 的開頭。
