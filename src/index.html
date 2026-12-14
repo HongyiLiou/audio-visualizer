@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Phosphor 音樂視覺化</title>
-  <meta name="description" content="Phosphor 是在瀏覽器裡執行的音樂視覺化工具：擷取電腦正在播放的聲音或開啟音檔，畫面會跟著節奏與頻率即時變化。聲音只在你的瀏覽器裡處理，不會錄下來，也不會上傳。">
+  <meta name="description" content="Phosphor 是在瀏覽器裡執行的音樂視覺化工具：擷取電腦正在播放的聲音，或開啟音檔與影片檔，畫面會跟著節奏與頻率即時變化。聲音只在你的瀏覽器裡處理，不會錄下來，也不會上傳。">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#050707">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23050707'/><g fill='%234dffd2'><rect x='6' y='17' width='4' height='9'/><rect x='14' y='7' width='4' height='19'/></g><rect x='22' y='12' width='4' height='14' fill='%23ffb23e'/></svg>">
@@ -39,8 +39,8 @@
       <li>
         <button type="button" data-source="file">
           <span class="idx">02</span>
-          <span class="t">開啟音檔</span>
-          <span class="d">選一個或多個 MP3、FLAC、WAV 檔，也可以直接把檔案拖進來。檔案只在你的瀏覽器裡播放，不會上傳到任何地方。</span>
+          <span class="t">開啟音檔或影片檔</span>
+          <span class="d">選一個或多個 MP3、FLAC、WAV 等音檔，或 MP4、WebM 等影片檔（只取出聲音，不顯示畫面），也可以直接拖進來。檔案只在你的瀏覽器裡播放，不會上傳。</span>
         </button>
       </li>
       <li>
@@ -139,7 +139,7 @@
   </aside>
 
   <div id="toast" role="status" aria-live="polite"></div>
-  <input type="file" id="file" accept="audio/*" multiple hidden>
+  <input type="file" id="file" accept="audio/*,video/*,.mkv" multiple hidden>
   <audio id="player" hidden></audio>
 
   <script src="https://cdn.jsdelivr.net/npm/butterchurn@2.6.7/lib/butterchurn.min.js"></script>

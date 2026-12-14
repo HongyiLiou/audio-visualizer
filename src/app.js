@@ -1,4 +1,4 @@
-// Phosphor：把聲音畫成畫面。聲音來自擷取電腦正在播的聲音、自己電腦上的音檔，或內建的示範訊號。
+// Phosphor：把聲音畫成畫面。聲音來自擷取電腦正在播的聲音、自己電腦上的音檔或影片檔，或內建的示範訊號。
 // 全部在瀏覽器裡完成：不連任何外部服務，聲音不存檔、不上傳。
 import { Bars, Scope, DEFAULT_PALETTE } from './visuals.js';
 
@@ -223,16 +223,19 @@ async function useCapture() {
   setSource('capture', '系統／分頁音訊', stop);
 }
 
-// ── 音檔 ────────────────────────────────────────────
+// ── 音檔與影片檔 ────────────────────────────────────
 // 一次選多個檔案就依序播放，播完回到第一首；只有一個檔案就單曲循環。
-const tracks = { list: [], at: 0, url: null, failures: 0 };
-const AUDIO_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba)$/i;
+// 影片檔交給同一個 <audio> 播放：瀏覽器只會播出裡面的聲音，畫面不會顯示。
+const tracks = { list: [], at: 0, url: null, failures: 0, silentCheck: 0 };
+// 有些檔案（尤其是 .mkv）系統不會回報類型，所以副檔名也要認
+const MEDIA_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|mp4|m4v|mov|webm|mkv|ogv)$/i;
+const isMedia = (file) => /^(audio|video)\//.test(file.type) || MEDIA_NAME.test(file.name);
 const trackName = (file) => file.name.replace(/\.[^.]+$/, '');
 
 function useFiles(files) {
-  const picked = [...(files ?? [])].filter((f) => f.type.startsWith('audio/') || AUDIO_NAME.test(f.name));
+  const picked = [...(files ?? [])].filter(isMedia);
   if (!picked.length) {
-    if (files?.length) toast('這不是音訊檔。');
+    if (files?.length) toast('這不是音檔或影片檔。');
     return;
   }
   ensureAudio();
@@ -284,7 +287,20 @@ async function play() {
 
 const togglePlay = () => (el.player.paused ? play() : el.player.pause());
 
-el.player.addEventListener('playing', () => (tracks.failures = 0));
+el.player.addEventListener('playing', () => {
+  tracks.failures = 0;
+  // 影片檔可能沒有聲音軌，或聲音是瀏覽器不會解的格式：這時不會報錯，只是一片安靜。
+  // 播了一小段還是沒有解出任何聲音資料，就說明原因（只有 Chromium 系的瀏覽器查得到）。
+  clearTimeout(tracks.silentCheck);
+  const src = el.player.currentSrc;
+  tracks.silentCheck = setTimeout(() => {
+    const p = el.player;
+    if (p.currentSrc !== src || p.paused || p.currentTime < 1) return;
+    if (p.webkitAudioDecodedByteCount === 0) {
+      toast(`「${state.source?.label ?? '這個檔案'}」裡沒有可以播放的聲音，可能是沒有聲音軌，或聲音的格式瀏覽器不支援。`, 9000);
+    }
+  }, 2500);
+});
 ['play', 'pause', 'playing'].forEach((type) => el.player.addEventListener(type, renderReadout));
 el.player.addEventListener('ended', () => playAt(tracks.at + 1)); // 單曲循環時不會觸發
 el.player.addEventListener('error', () => {
