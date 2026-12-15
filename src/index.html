@@ -96,6 +96,7 @@
         <button type="button" data-mode="milkdrop" title="快捷鍵 1">MILKDROP</button>
         <button type="button" data-mode="bars" title="快捷鍵 2">頻譜</button>
         <button type="button" data-mode="scope" title="快捷鍵 3">波形</button>
+        <button type="button" data-mode="media" title="快捷鍵 4：照片與影片跟著重拍輪播">影像</button>
       </div>
     </div>
 
@@ -107,10 +108,10 @@
       <button class="key sm" id="presetMenu" type="button" title="特效清單（P）" aria-expanded="false" aria-controls="presets">
         <svg viewBox="0 0 24 24"><path d="M4 6h2v2H4zM8 6h12v2H8zM4 11h2v2H4zM8 11h12v2H8zM4 16h2v2H4zM8 16h12v2H8z"/></svg>
       </button>
-      <button class="key sm" id="presetPrev" type="button" title="上一個特效（←）">
+      <button class="key sm nav" id="presetPrev" type="button" title="上一個特效（←）">
         <svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7z"/></svg>
       </button>
-      <button class="key sm" id="presetNext" type="button" title="下一個特效（→）">
+      <button class="key sm nav" id="presetNext" type="button" title="下一個特效（→）">
         <svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7z"/></svg>
       </button>
       <button class="key sm" id="presetLock" type="button" title="鎖定目前特效，不自動切換（L）" aria-pressed="false">
@@ -179,8 +180,29 @@
     <footer id="presetHint"></footer>
   </aside>
 
+  <aside id="reelPanel" aria-label="影像設定" hidden>
+    <header>
+      <span class="ttl">影像輪播</span>
+      <span id="reelCount">尚未加入</span>
+    </header>
+    <div class="adders">
+      <button type="button" id="reelAdd">加入檔案</button>
+      <button type="button" id="reelAddDir">加入資料夾</button>
+      <button type="button" id="reelClear" title="移除所有已加入的影像">清空</button>
+    </div>
+    <div id="reelOpts"></div>
+    <footer>照片和影片也可以直接拖進畫面。檔案只在你的瀏覽器裡讀取，不會上傳；重新開啟頁面後要再加入一次。</footer>
+  </aside>
+
+  <div id="dropzones" hidden>
+    <div class="zone" data-zone="source"><b>當音源</b><span>播放檔案裡的聲音</span></div>
+    <div class="zone" data-zone="visual"><b>當畫面</b><span>加入影像輪播</span></div>
+  </div>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="file" accept="audio/*,video/*,.mkv" multiple hidden>
+  <input type="file" id="reelFiles" accept="image/*,video/*,.mkv" multiple hidden>
+  <input type="file" id="reelDir" webkitdirectory hidden>
   <audio id="player" hidden></audio>
 
   <script src="https://cdn.jsdelivr.net/npm/butterchurn@2.6.7/lib/butterchurn.min.js"></script>

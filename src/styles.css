@@ -49,6 +49,8 @@ body[data-view="2d"] #c2d { opacity: 1; }
   transition: opacity 0.6s ease;
 }
 body[data-view="2d"] .crt { opacity: 1; }
+/* 影像模式播的是照片和影片，不套掃描線 */
+body[data-source][data-mode="media"] .crt { opacity: 0; }
 
 /* ── 來源選擇 ─────────────────────────────────────── */
 #chooser {
@@ -133,7 +135,7 @@ body[data-source] #chooser { opacity: 0; visibility: hidden; }
   position: fixed;
   left: 18px; right: 18px; bottom: 18px;
   display: grid;
-  grid-template-columns: minmax(260px, 1.2fr) auto auto minmax(300px, 1fr) auto auto;
+  grid-template-columns: minmax(236px, 1.2fr) auto auto minmax(288px, 1fr) auto auto;
   background: linear-gradient(180deg, rgba(19, 25, 25, 0.84), rgba(8, 11, 11, 0.92));
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -435,14 +437,18 @@ body:not([data-source="file"]) #deck { grid-template-columns: minmax(260px, 1.2f
 }
 .pname:hover { color: var(--glow); }
 .pname:focus-visible { outline: 1px solid var(--glow); outline-offset: 3px; }
-body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; }
+/* 最愛與鎖定只有 MilkDrop 用得到；上一個／下一個在影像模式也用得到 */
+body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu):not(.nav) { display: none; }
+body[data-mode="bars"] .preset .nav,
+body[data-mode="scope"] .preset .nav { display: none; }
 .key[aria-expanded="true"] {
   color: var(--glow);
   border-color: color-mix(in srgb, var(--glow) 55%, transparent);
 }
 
 /* ── 特效清單 ─────────────────────────────────────── */
-#presets {
+#presets,
+#reelPanel {
   position: fixed;
   right: 18px;
   bottom: calc(var(--deck-h, 96px) + 30px);
@@ -458,8 +464,10 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 60px rgba(0, 0, 0, 0.65);
   animation: rise 0.3s both;
 }
-#presets[hidden] { display: none; }
-#presets header {
+#presets[hidden],
+#reelPanel[hidden] { display: none; }
+#presets header,
+#reelPanel header {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -632,11 +640,81 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
   .cycle { flex-wrap: wrap; }
   .cycle .lbl { flex-basis: 100%; }
 }
-#presets footer {
+#presets footer,
+#reelPanel footer {
   padding: 9px 14px;
   border-top: 1px solid var(--line);
   font-size: 12px;
   color: var(--dim);
+}
+
+/* ── 影像設定 ─────────────────────────────────────── */
+#reelPanel { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+#reelPanel header .ttl { margin-right: auto; font-size: 12px; font-weight: 600; letter-spacing: 0.14em; color: var(--dim); }
+#reelCount { font-family: var(--display); font-weight: 900; font-size: 15px; color: var(--amber); white-space: nowrap; }
+#reelPanel footer { line-height: 1.6; }
+.adders { display: flex; gap: 8px; padding: 12px 14px; }
+.adders button {
+  flex: 1;
+  padding: 9px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.01));
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  transition: color 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.adders button:hover:not(:disabled) {
+  color: var(--glow);
+  border-color: color-mix(in srgb, var(--glow) 55%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--glow) 24%, transparent);
+}
+.adders button:focus-visible { outline: 1px solid var(--glow); outline-offset: 2px; }
+.adders button:disabled { opacity: 0.3; cursor: default; }
+.adders #reelClear { flex: none; color: var(--dim); }
+#reelOpts .cycle { flex-wrap: wrap; row-gap: 6px; }
+
+/* ── 拖曳檔案時的落點 ─────────────────────────────── */
+/* 影片可以當音源也可以當畫面，所以拖進來時分成兩塊讓人選；只有一種可能時就只顯示一塊 */
+#dropzones {
+  position: fixed; inset: 0;
+  z-index: 9;
+  display: flex;
+  gap: 18px;
+  padding: 18px;
+  background: rgba(3, 5, 5, 0.76);
+  backdrop-filter: blur(6px);
+}
+#dropzones[hidden] { display: none; }
+#dropzones .zone {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  text-align: center;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  border: 2px dashed var(--faint);
+  border-radius: 8px;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+#dropzones .zone[hidden] { display: none; }
+#dropzones .zone > * { pointer-events: none; }
+#dropzones .zone b {
+  font-family: var(--display);
+  font-size: clamp(30px, 5vw, 60px);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+#dropzones .zone.over { color: var(--ink); border-color: var(--glow); background: color-mix(in srgb, var(--glow) 9%, transparent); }
+#dropzones .zone.over b { color: var(--glow); text-shadow: 0 0 22px color-mix(in srgb, var(--glow) 60%, transparent); }
+@media (max-width: 700px) {
+  #dropzones { flex-direction: column; }
 }
 
 /* ── 提示訊息 ─────────────────────────────────────── */
@@ -681,6 +759,8 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
   body:not([data-source="file"]) #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto auto; }
   .preset .pname,
   .preset .key:not(#presetMenu) { display: none; }
+  /* 影像模式留著上一個／下一個：窄畫面多半是觸控裝置，沒有方向鍵可以按 */
+  body[data-mode="media"] .preset .nav:not(#presetMenu) { display: grid; }
 }
 @media (max-width: 820px) {
   #chooser { grid-template-columns: 1fr; align-content: end; gap: 4vh; padding: 5vh 6vw 210px; }
@@ -777,6 +857,13 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
 }
 /* 面板排不進一列時改成自動換行：第一列是正在播放，其餘各組依序往下排。
    只在有聲音來源時這樣做，來源選單畫面要把高度留給選單。 */
+/* 播放檔案時多一組播放控制，面板最擠；先把間距收緊，撐到 1100px 再換行 */
+@media (max-width: 1280px) {
+  body[data-source="file"] .seg button { padding: 0 10px; letter-spacing: 0.08em; }
+  body[data-source="file"] .grp { padding-left: 12px; padding-right: 12px; }
+  body[data-source="file"] .grp::before { left: 12px; }
+  body[data-source="file"] #deck { grid-template-columns: minmax(170px, 1fr) auto auto auto auto auto; }
+}
 @media (max-width: 1100px) {
   .seg button { padding: 0 10px; letter-spacing: 0.08em; }
   #deck { grid-template-columns: minmax(170px, 1fr) auto auto auto auto auto; }
@@ -790,6 +877,6 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
   /* 換行後哪一組排在列首說不準，分隔線改畫在每一組的右邊與下面，超出面板的部分會被裁掉 */
   body[data-source] .grp:not(.now) { box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
   body[data-source="file"] .grp.transport { display: flex; }
-  #presets { max-height: min(50vh, 520px); }
+  #presets, #reelPanel { max-height: min(50vh, 520px); }
   body[data-source] #toast { bottom: calc(var(--deck-h, 0px) + 34px); }
 }

@@ -1,12 +1,23 @@
 // Phosphor：把聲音畫成畫面。聲音來自擷取電腦正在播的聲音、自己電腦上的音檔或影片檔、麥克風，或內建的示範訊號。
 // 全部在瀏覽器裡完成：不連任何外部服務，聲音不存檔、不上傳。
 import { Bars, Scope, DEFAULT_PALETTE } from './visuals.js';
+import { Reel, isImageFile, isVideoFile, isAudioFile } from './media.js';
 
 const $ = (sel) => document.querySelector(sel);
 const el = {
   gl: $('#gl'),
   c2d: $('#c2d'),
   stage: $('#stage'),
+  reelPanel: $('#reelPanel'),
+  reelCount: $('#reelCount'),
+  reelOpts: $('#reelOpts'),
+  reelFiles: $('#reelFiles'),
+  reelDir: $('#reelDir'),
+  reelClear: $('#reelClear'),
+  dropzones: $('#dropzones'),
+  presetGroup: $('.grp.preset'),
+  presetPrev: $('#presetPrev'),
+  presetNext: $('#presetNext'),
   deck: $('#deck'),
   ratio: $('#ratio'),
   ratioMenu: $('#ratioMenu'),
@@ -64,7 +75,7 @@ const store = {
   },
 };
 
-const MODES = ['milkdrop', 'bars', 'scope'];
+const MODES = ['milkdrop', 'bars', 'scope', 'media'];
 // 畫面比例。「視窗」是填滿整個視窗；其他是固定的輸出大小，畫面縮放後置中顯示。
 const ASPECTS = {
   window: { label: '視窗', hint: '填滿視窗' },
@@ -520,6 +531,23 @@ function useDemo() {
 // ── 畫面 ────────────────────────────────────────────
 const bars = new Bars();
 const scope = new Scope();
+
+// 影像模式：照片與影片跟著重拍輪播。每一列設定：[鍵, 標題, [[值, 顯示文字], …]]
+const REEL_OPTS = [
+  ['every', '每段至少', [[4, '4 秒'], [8, '8 秒'], [15, '15 秒'], [30, '30 秒']]],
+  ['video', '影片', [['clip', '取一段'], ['full', '播到完']]],
+  ['transition', '轉場', [['random', '隨機'], ['fade', '淡化'], ['flash', '白閃'], ['zoom', '縮放'], ['slide', '滑動'], ['cut', '硬切']]],
+  ['fit', '顯示', [['contain', '完整'], ['cover', '填滿']]],
+  ['back', '底層', [['blur', '模糊'], ['milkdrop', 'MilkDrop'], ['black', '純黑']]],
+  ['react', '節拍反應', [[0, '關'], [1, '輕'], [2, '強']]],
+  ['overlay', '疊加', [['none', '無'], ['bars', '頻譜'], ['scope', '波形']]],
+  ['order', '順序', [['shuffle', '隨機'], ['name', '檔名']]],
+];
+const reel = new Reel();
+try {
+  const saved = JSON.parse(store.get('reel') || '{}');
+  for (const [key, , choices] of REEL_OPTS) if (choices.some(([value]) => value === saved[key])) reel.opts[key] = saved[key];
+} catch {}
 const view = { w: 0, h: 0 };
 
 // 目前套用的固定畫面大小；填滿視窗時是 null。還沒選來源時一律填滿，來源選單才不會被框住。
@@ -631,10 +659,14 @@ function initMilkdrop() {
     md.viz = null;
     md.failed = true;
     closePresets();
-    el.presetMenu.disabled = true;
     el.presetFav.disabled = true;
-    toast('這台裝置無法啟用 MilkDrop 特效（需要 WebGL 2），已改用頻譜模式。', 8000);
-    setMode('bars');
+    if (state.mode === 'media') {
+      toast('這台裝置無法啟用 MilkDrop 特效（需要 WebGL 2），底層改用模糊。', 8000);
+    } else {
+      el.presetMenu.disabled = true;
+      toast('這台裝置無法啟用 MilkDrop 特效（需要 WebGL 2），已改用頻譜模式。', 8000);
+      setMode('bars');
+    }
     return false;
   }
 }
@@ -746,7 +778,8 @@ el.presetCycle.addEventListener('click', (e) => {
 });
 
 function renderPresetLabel() {
-  const text = state.mode !== 'milkdrop' ? '磷光綠' : md.failed ? '無法使用' : md.keys[md.idx];
+  const media = reel.currentName ?? (reel.count ? `${reel.count} 個影像` : '尚未加入影像');
+  const text = state.mode === 'media' ? media : state.mode !== 'milkdrop' ? '磷光綠' : md.failed ? '無法使用' : md.keys[md.idx];
   el.pname.textContent = text;
   el.pname.title = text;
 }
@@ -758,7 +791,23 @@ function setMode(mode) {
   document.body.dataset.mode = mode;
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   scope.reset();
+  // 「特效」這一組在影像模式改成控制影像：清單鍵開啟影像設定，左右鍵換上一個／下一個影像
+  const media = mode === 'media';
+  closePresets();
+  closeReel();
+  el.presetGroup.dataset.label = media ? '影像' : '特效';
+  el.presetMenu.title = media ? '影像設定（P）' : '特效清單（P）';
+  el.presetMenu.setAttribute('aria-controls', media ? 'reelPanel' : 'presets');
+  el.presetMenu.disabled = md.failed && !media;
+  el.presetPrev.title = media ? '上一個影像（←）' : '上一個特效（←）';
+  el.presetNext.title = media ? '下一個影像（→）' : '下一個特效（→）';
   renderPresetLabel();
+}
+
+// 使用者自己切到影像模式而還沒加入任何影像時，順手打開設定讓他加
+function chooseMode(mode) {
+  setMode(mode);
+  if (state.mode === 'media' && !reel.count && state.source) openReel();
 }
 
 // ── 特效選單 ────────────────────────────────────────
@@ -880,6 +929,92 @@ function closePresets() {
 
 const togglePresets = () => (el.presets.hidden ? openPresets() : closePresets());
 
+// ── 影像設定 ────────────────────────────────────────
+for (const [key, label, choices] of REEL_OPTS) {
+  const row = document.createElement('div');
+  row.className = 'cycle';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', label);
+  const seg = document.createElement('div');
+  seg.className = 'seg';
+  for (const [value, text] of choices) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', () => {
+      reel.set(key, value);
+      store.set('reel', JSON.stringify(reel.opts));
+      renderReel();
+    });
+    button.reelChoice = [key, value];
+    seg.append(button);
+  }
+  row.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: label }), seg);
+  el.reelOpts.append(row);
+}
+
+function renderReel() {
+  el.reelCount.textContent = reel.count ? `${reel.count} 個` : '尚未加入';
+  el.reelClear.disabled = !reel.count;
+  el.reelOpts.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(reel.opts[b.reelChoice[0]] === b.reelChoice[1])));
+}
+
+function openReel() {
+  closeVolume();
+  closeRatio();
+  el.reelPanel.hidden = false;
+  el.presetMenu.setAttribute('aria-expanded', 'true');
+  wake();
+}
+
+function closeReel() {
+  if (el.reelPanel.hidden) return;
+  el.reelPanel.hidden = true;
+  el.presetMenu.setAttribute('aria-expanded', 'false');
+  wake();
+}
+
+// 清單鍵與 P：影像模式開影像設定，其他模式開特效清單
+const togglePanel = () => {
+  if (state.mode !== 'media') togglePresets();
+  else if (el.reelPanel.hidden) openReel();
+  else closeReel();
+};
+// 上一個／下一個：影像模式換影像，MilkDrop 模式換特效
+const step = (delta) => (state.mode === 'media' ? reel.skip(delta) : loadPreset(delta));
+
+function addVisuals(files) {
+  const list = [...(files ?? [])];
+  const added = reel.add(list);
+  if (!added) {
+    if (list.length) toast('裡面沒有可以播放的照片或影片。', 4000);
+    return;
+  }
+  if (state.mode !== 'media') setMode('media');
+  toast(state.source ? `已加入 ${added} 個影像。` : `已加入 ${added} 個影像，選一個聲音來源就會開始播放。`, 4000);
+}
+
+reel.onChange = () => {
+  renderPresetLabel();
+  renderReel();
+};
+reel.onFail = (name) => toast(`「${name}」無法播放，已跳過。`, 4000);
+
+$('#reelAdd').addEventListener('click', () => el.reelFiles.click());
+$('#reelAddDir').addEventListener('click', () => el.reelDir.click());
+for (const input of [el.reelFiles, el.reelDir]) {
+  input.addEventListener('change', () => {
+    addVisuals(input.files);
+    input.value = '';
+  });
+}
+el.reelClear.addEventListener('click', () => reel.clear());
+addEventListener('mousedown', (e) => {
+  if (el.reelPanel.hidden) return;
+  if (el.reelPanel.contains(e.target) || el.presetMenu.contains(e.target) || el.pname.contains(e.target)) return;
+  closeReel();
+});
+
 // 從選單挑的特效會鎖定，否則過一會兒就被自動切換換掉。
 function pickPreset(index) {
   if (state.mode !== 'milkdrop') setMode('milkdrop');
@@ -887,8 +1022,8 @@ function pickPreset(index) {
   setLock(true);
 }
 
-el.presetMenu.addEventListener('click', togglePresets);
-el.pname.addEventListener('click', togglePresets);
+el.presetMenu.addEventListener('click', togglePanel);
+el.pname.addEventListener('click', togglePanel);
 el.presetSearch.addEventListener('input', filterPresets);
 el.presetFav.addEventListener('click', () => toggleFav(md.idx));
 el.presetTabs.addEventListener('click', (e) => {
@@ -1080,7 +1215,18 @@ function frame(now) {
     bars.draw(g, view.w, view.h, data, state.palette, dt);
   } else if (mode === 'scope') {
     scope.draw(g, view.w, view.h, data, state.palette, dt, !state.source);
+  } else if (mode === 'media') {
+    // 底層選 MilkDrop 時，特效照常算，再把它的畫面墊在影像底下
+    let back = null;
+    if (reel.opts.back === 'milkdrop' && !md.failed && initMilkdrop()) {
+      autoSwitch(now, onBeat);
+      md.viz.render();
+      back = el.gl;
+    }
+    reel.update(dt, onBeat);
+    reel.draw(g, view.w, view.h, { dt, data, palette: state.palette, back });
   }
+  if (mode !== 'media' && reel.live) reel.suspend(); // 沒在播影像時把影片停下來
   const canvas = mode === 'milkdrop' && md.viz ? 'gl' : '2d';
   if (document.body.dataset.view !== canvas) document.body.dataset.view = canvas;
   // WebGL 的畫面只在剛畫完的這一刻讀得到，所以複製與截圖都要緊接在繪圖之後
@@ -1354,7 +1500,7 @@ const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') 
 const HIDE_AFTER = 3500;
 const deckHidden = () => document.body.classList.contains('idle');
 // 正在用面板或它的選單時不要收
-const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
+const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
 
 function showDeck() {
   document.body.classList.remove('idle');
@@ -1390,6 +1536,7 @@ function setDeckMode(mode, announce = false) {
   renderDeckMode();
   if (mode === 'hide' && state.source) {
     closePresets();
+    closeReel();
     closeVolume();
     closeRatio();
     document.activeElement?.blur();
@@ -1439,15 +1586,48 @@ el.file.addEventListener('change', () => {
   useFiles(el.file.files);
   el.file.value = '';
 });
-addEventListener('dragover', (e) => e.preventDefault());
+// 拖曳檔案：音檔一律當音源，照片一律當畫面；影片兩者都可以，所以拖曳途中顯示兩個落點讓人選。
+// 拖曳途中讀得到檔案的類型但讀不到檔名，類型不明的（例如 .mkv）當成影片看待。
+const drag = { timer: 0 };
+function hideZones() {
+  clearTimeout(drag.timer);
+  el.dropzones.hidden = true;
+}
+addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
+  const types = [...(e.dataTransfer.items ?? [])].filter((item) => item.kind === 'file').map((item) => item.type);
+  const image = types.some((type) => type.startsWith('image/'));
+  const sound = types.some((type) => type.startsWith('audio/'));
+  const other = !types.length || types.some((type) => !/^(image|audio)\//.test(type));
+  const over = e.target.closest?.('[data-zone]');
+  for (const zone of el.dropzones.children) {
+    zone.hidden = zone.dataset.zone === 'visual' ? !(image || other) : !(sound || other);
+    zone.classList.toggle('over', zone === over);
+  }
+  el.dropzones.hidden = false;
+  // 拖曳途中這個事件會一直來；不來了就是拖出視窗了
+  clearTimeout(drag.timer);
+  drag.timer = setTimeout(hideZones, 250);
+});
 addEventListener('drop', (e) => {
   e.preventDefault();
-  useFiles(e.dataTransfer?.files);
+  const zone = e.target.closest?.('[data-zone]')?.dataset.zone;
+  hideZones();
+  const files = [...(e.dataTransfer?.files ?? [])];
+  const visuals = files.filter((file) => isImageFile(file) || (zone === 'visual' && isVideoFile(file)));
+  const sounds = files.filter((file) => isAudioFile(file) || (zone !== 'visual' && isVideoFile(file)));
+  if (!visuals.length && !sounds.length) {
+    if (files.length) toast('這個檔案放不進來。可以放音檔、影片或圖片；整個資料夾請從影像設定的「加入資料夾」選。', 6000);
+    return;
+  }
+  if (sounds.length) useFiles(sounds);
+  if (visuals.length) addVisuals(visuals);
 });
 
-document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
-$('#presetPrev').addEventListener('click', () => loadPreset(-1));
-$('#presetNext').addEventListener('click', () => loadPreset(1));
+document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => chooseMode(b.dataset.mode)));
+el.presetPrev.addEventListener('click', () => step(-1));
+el.presetNext.addEventListener('click', () => step(1));
 const toggleLock = () => setLock(!md.locked);
 el.presetLock.addEventListener('click', toggleLock);
 
@@ -1508,7 +1688,10 @@ addEventListener('keydown', (e) => {
   if (key === 'escape' && !el.ratioMenu.hidden) {
     closeRatio();
     el.ratio.focus();
-  } else if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
+  } else if (key === 'escape' && !el.reelPanel.hidden) {
+    closeReel();
+    el.presetMenu.focus();
+  } else if (key >= '1' && key <= '4' && key.length === 1) chooseMode(MODES[Number(key) - 1]);
   else if (key === 'f') toggleFullscreen();
   else if (key === 'h') setDeckMode(DECK_MODES[(DECK_MODES.indexOf(deck.mode) + 1) % DECK_MODES.length], true);
   else if (key === 'escape' && deck.mode === 'hide' && deckHidden()) wake();
@@ -1530,9 +1713,9 @@ addEventListener('keydown', (e) => {
   } else if (key === 's' && !md.failed) toggleFav(md.idx, true);
   else if (key === 'p') {
     e.preventDefault(); // 不然這個 p 會被打進剛取得焦點的搜尋框
-    togglePresets();
-  } else if (state.mode === 'milkdrop' && (key === 'arrowright' || key === 'n')) loadPreset(1);
-  else if (state.mode === 'milkdrop' && key === 'arrowleft') loadPreset(-1);
+    togglePanel();
+  } else if ((state.mode === 'milkdrop' || state.mode === 'media') && (key === 'arrowright' || key === 'n')) step(1);
+  else if ((state.mode === 'milkdrop' || state.mode === 'media') && key === 'arrowleft') step(-1);
 });
 
 addEventListener('resize', resize);
@@ -1545,7 +1728,7 @@ el.presetLock.setAttribute('aria-pressed', String(md.locked));
 renderCycle();
 renderDeckMode();
 renderAspect();
-el.presetMenu.disabled = md.failed;
+renderReel();
 setMode(state.mode);
 markCurrentPreset();
 setVolume(vol.value, false);

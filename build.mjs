@@ -71,10 +71,16 @@ for (const name of skip) if (!PRESET_PACKS.some((pack) => name in loadPack(pack)
 const presetJson = JSON.stringify(presets).replace(/</g, '\\u003c');
 
 // ── 程式 ────────────────────────────────────────────
-// 兩個模組併成一段：visuals.js 包進函式裡，避免跟 app.js 的名稱相撞
+// 三個模組併成一段：visuals.js 與 media.js 各自包進函式裡，避免跟 app.js 的名稱相撞
 const visuals = read('./src/visuals.js').replace(/^export /gm, '');
-const app = swap(read('./src/app.js'), `import { Bars, Scope, DEFAULT_PALETTE } from './visuals.js';`, '');
-const bundle = `const { Bars, Scope, DEFAULT_PALETTE } = (() => {\n${visuals}\nreturn { Bars, Scope, DEFAULT_PALETTE };\n})();\n${app}`;
+const media = read('./src/media.js').replace(/^export /gm, '');
+let app = swap(read('./src/app.js'), `import { Bars, Scope, DEFAULT_PALETTE } from './visuals.js';`, '');
+app = swap(app, `import { Reel, isImageFile, isVideoFile, isAudioFile } from './media.js';`, '');
+const bundle = [
+  `const { Bars, Scope, DEFAULT_PALETTE } = (() => {\n${visuals}\nreturn { Bars, Scope, DEFAULT_PALETTE };\n})();`,
+  `const { Reel, isImageFile, isVideoFile, isAudioFile } = (() => {\n${media}\nreturn { Reel, isImageFile, isVideoFile, isAudioFile };\n})();`,
+  app,
+].join('\n');
 
 // ── 頁面 ────────────────────────────────────────────
 let html = read('./src/index.html');
