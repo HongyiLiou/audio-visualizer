@@ -1,2 +1,4 @@
 # 一律用 LF 換行：打包腳本依賴它，Windows 上取出檔案時才不會被改成 CRLF
 * text=auto eol=lf
+*.jpg binary
+*.png binary
