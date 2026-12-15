@@ -4299,7 +4299,6 @@ try {
 } catch {}
 document.fonts?.ready.then(() => (hud.key = null)); // 字型載好後用正確的字重畫一次
 
-const HUD_DISPLAY = '"Doto", "Microsoft JhengHei UI", "PingFang TC", sans-serif';
 const HUD_UI = '"Chakra Petch", "Microsoft JhengHei UI", "PingFang TC", sans-serif';
 const HUD_SIZE = { s: 0.075, m: 0.12, l: 0.21 };
 const two = (n) => String(n).padStart(2, '0');
@@ -4324,6 +4323,14 @@ function hudContent() {
     }
   }
   return out;
+}
+
+// 時間的每個數字都佔一樣寬，秒數跳動時整串字才不會跟著左右晃
+function timeCells(g, text) {
+  let digit = 0;
+  for (let i = 0; i < 10; i++) digit = Math.max(digit, g.measureText(String(i)).width);
+  const widths = [...text].map((ch) => (ch >= '0' && ch <= '9' ? digit : g.measureText(ch).width));
+  return { widths, total: widths.reduce((sum, width) => sum + width, 0) };
 }
 
 // 太長的字（多半是檔名）裁到放得下，結尾補上刪節號
@@ -4355,11 +4362,11 @@ function drawHud() {
   const rows = [];
   if (content.time) {
     // 直式畫面上大字會超出寬度：量一下，放不下就等比縮小
-    g2.font = `900 ${timeSize}px ${HUD_DISPLAY}`;
+    g2.font = `600 ${timeSize}px ${HUD_UI}`;
     const suffixW = content.suffix ? timeSize * 0.62 : 0;
-    const wide = g2.measureText(content.time).width + suffixW;
+    const wide = timeCells(g2, content.time).total + suffixW;
     if (wide > room) timeSize *= room / wide;
-    rows.push({ text: content.time, font: `900 ${timeSize}px ${HUD_DISPLAY}`, size: timeSize, suffix: content.suffix });
+    rows.push({ text: content.time, font: `600 ${timeSize}px ${HUD_UI}`, size: timeSize, suffix: content.suffix });
   }
   if (content.date) rows.push({ text: content.date, font: `600 ${small}px ${HUD_UI}`, size: small, spacing: small * 0.12 });
   if (content.title) rows.push({ text: content.title, font: `600 ${small}px ${HUD_UI}`, size: small, clip: true });
@@ -4372,7 +4379,6 @@ function drawHud() {
 
   g2.save();
   g2.textBaseline = 'top';
-  g2.textAlign = align;
   for (const row of rows) {
     g2.font = row.font;
     if ('letterSpacing' in g2) g2.letterSpacing = `${row.spacing ?? 0}px`;
@@ -4380,17 +4386,27 @@ function drawHud() {
     // AM／PM 用小字接在時間後面；靠右或置中時要把它的寬度算進去
     const suffixSize = row.size * 0.3;
     const suffixW = row.suffix ? row.size * 0.62 : 0;
-    const textW = g2.measureText(text).width;
-    const tx = align === 'left' ? x : align === 'right' ? x - suffixW : x - suffixW / 2;
+    const cells = row.suffix !== undefined ? timeCells(g2, text) : null;
+    const textW = cells ? cells.total : g2.measureText(text).width;
+    const left = align === 'left' ? x : align === 'right' ? x - suffixW - textW : x - (textW + suffixW) / 2;
     const paint = () => {
       g2.font = row.font;
-      g2.fillText(text, tx, y);
+      if (cells) {
+        // 時間一個字一個字畫，各自置中在等寬的格子裡
+        g2.textAlign = 'center';
+        let cx = left;
+        [...text].forEach((ch, i) => {
+          g2.fillText(ch, cx + cells.widths[i] / 2, y);
+          cx += cells.widths[i];
+        });
+      } else {
+        g2.textAlign = 'left';
+        g2.fillText(text, left, y);
+      }
       if (row.suffix) {
-        const sx = align === 'left' ? tx + textW : align === 'right' ? tx : tx + textW / 2;
         g2.font = `600 ${suffixSize}px ${HUD_UI}`;
         g2.textAlign = 'left';
-        g2.fillText(row.suffix, sx + row.size * 0.1, y + row.size * 0.52);
-        g2.textAlign = align;
+        g2.fillText(row.suffix, left + textW + row.size * 0.1, y + row.size * 0.52);
       }
     };
     // 底下的特效什麼顏色都有：先疊兩層深色的暈影把字托出來，再畫字本身
