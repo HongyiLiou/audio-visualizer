@@ -8,6 +8,7 @@ const el = {
   gl: $('#gl'),
   c2d: $('#c2d'),
   stage: $('#stage'),
+  about: $('#about'),
   reelPanel: $('#reelPanel'),
   reelCount: $('#reelCount'),
   reelOpts: $('#reelOpts'),
@@ -1680,8 +1681,17 @@ addEventListener('mousedown', (e) => {
 });
 addEventListener('resize', closeVolume);
 
+// ── 關於與授權 ──────────────────────────────────────
+$('#aboutOpen').addEventListener('click', () => el.about.showModal());
+$('#aboutClose').addEventListener('click', () => el.about.close());
+// 點到視窗外面的暗幕也關閉
+el.about.addEventListener('click', (e) => {
+  if (e.target === el.about) el.about.close();
+});
+
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (el.about.open) return; // 開著說明視窗時不觸發快捷鍵，Esc 由瀏覽器負責關閉
   if (e.target instanceof HTMLInputElement) return; // 在搜尋框打字或拖音量時不觸發快捷鍵
   const key = e.key.toLowerCase();
   const isFile = state.source?.kind === 'file';

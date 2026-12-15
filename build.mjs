@@ -25,6 +25,11 @@ const THIRD_PARTY = [
   ['@fontsource/chakra-petch', 'Chakra Petch（字型）', 'https://github.com/m4rc1e/Chakra-Petch'],
 ];
 const rule = '='.repeat(72);
+// Butterchurn 的打包檔裡還夾帶了它自己用到的兩個小元件，一併列出
+const butterchurnLib = read('./node_modules/butterchurn/lib/butterchurn.min.js');
+if (!butterchurnLib.includes('Cannot call a class as a function') || !butterchurnLib.includes('DEG_PER_RAD')) {
+  throw new Error('Butterchurn 打包檔的內容跟預期不同，請重新確認它夾帶了哪些元件，再更新授權聲明');
+}
 const notices = [
   'Phosphor 內含下列第三方元件。各元件的著作權屬於原作者，依其授權條款散佈。',
   'This page bundles the third-party components listed below, each under its own license.',
@@ -37,8 +42,31 @@ const notices = [
     read(`./node_modules/${name}/LICENSE`).trim(),
     '',
   ]),
+  rule,
+  'Babel runtime helpers（Butterchurn 打包檔內含的輔助程式）  @babel/runtime',
+  'https://github.com/babel/babel',
+  rule,
+  read('./node_modules/@babel/runtime/LICENSE').trim(),
+  '',
+  rule,
+  'Math extensions polyfill（Butterchurn 打包檔內含）  ecma-proposal-math-extensions',
+  'https://github.com/tc39/proposal-math-extensions',
+  rule,
+  'Author: Rick Waldron. Released under the MIT License, as declared in the package metadata;',
+  'the package ships no separate license file. The MIT License text is reproduced above.',
+  '',
+  rule,
+  '致謝 Credits',
+  rule,
+  'MilkDrop 由 Ryan Geiss 創作。Butterchurn 是以 WebGL 重新實作的 MilkDrop 2 相容引擎。',
+  '內建的特效（presets）由 MilkDrop 社群的眾多作者創作，作者名稱保留在各特效的名稱裡。',
+  'MilkDrop was created by Ryan Geiss. Butterchurn is a WebGL reimplementation of the MilkDrop 2',
+  'visualizer. The bundled presets were written by many authors of the MilkDrop community; their',
+  'names are kept in the preset titles.',
+  '',
 ].join('\n');
 if (notices.includes('-->')) throw new Error('授權文字裡有會中斷 HTML 註解的字串');
+const escapeHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ── 字型 ────────────────────────────────────────────
 const FONTS = [
@@ -93,9 +121,15 @@ html = swap(
   `<script>${inlineSafe(read('./node_modules/butterchurn/lib/butterchurn.min.js'))}</script>`,
 );
 html = swap(html, `<script id="presetData" type="application/json">{}</script>`, `<script id="presetData" type="application/json">${presetJson}</script>`);
+html = swap(html, `<pre id="noticeText"></pre>`, `<pre id="noticeText">${escapeHtml(notices)}</pre>`);
 html = swap(html, `<script type="module" src="app.js"></script>`, `<script type="module">\n${inlineSafe(bundle)}\n</script>`);
 
-const markup = html.replace(/<!--[\s\S]*?-->/, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/, '');
+// 連到別的網站的超連結（<a>）不算外部資源：它不會自動載入任何東西
+const markup = html
+  .replace(/<!--[\s\S]*?-->/, '')
+  .replace(/<script[\s\S]*?<\/script>/g, '')
+  .replace(/<style[\s\S]*?<\/style>/, '')
+  .replace(/<a\s[^>]*>/g, '');
 if (/(?:src|href)="(?!#|data:)[^"]+"/.test(markup)) throw new Error('還有沒內嵌的外部資源');
 
 mkdirSync(new URL('./docs/', import.meta.url), { recursive: true });

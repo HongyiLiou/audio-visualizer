@@ -251,6 +251,49 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
+========================================================================
+Babel runtime helpers（Butterchurn 打包檔內含的輔助程式）  @babel/runtime
+https://github.com/babel/babel
+========================================================================
+MIT License
+
+Copyright (c) 2014-present Sebastian McKenzie and other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+========================================================================
+Math extensions polyfill（Butterchurn 打包檔內含）  ecma-proposal-math-extensions
+https://github.com/tc39/proposal-math-extensions
+========================================================================
+Author: Rick Waldron. Released under the MIT License, as declared in the package metadata;
+the package ships no separate license file. The MIT License text is reproduced above.
+
+========================================================================
+致謝 Credits
+========================================================================
+MilkDrop 由 Ryan Geiss 創作。Butterchurn 是以 WebGL 重新實作的 MilkDrop 2 相容引擎。
+內建的特效（presets）由 MilkDrop 社群的眾多作者創作，作者名稱保留在各特效的名稱裡。
+MilkDrop was created by Ryan Geiss. Butterchurn is a WebGL reimplementation of the MilkDrop 2
+visualizer. The bundled presets were written by many authors of the MilkDrop community; their
+names are kept in the preset titles.
+
 -->
 <html lang="zh-Hant">
 <head>
@@ -985,6 +1028,117 @@ body[data-mode="scope"] .preset .nav { display: none; }
   #dropzones { flex-direction: column; }
 }
 
+/* ── 來源選單下方的提醒 ───────────────────────────── */
+.legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 18px;
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dim);
+  animation: rise 0.7s 0.78s both;
+}
+.legal .warn em {
+  margin-right: 8px;
+  padding: 1px 6px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--amber);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: 3px;
+}
+.legal button {
+  padding: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--faint);
+  transition: color 0.2s, border-color 0.2s;
+}
+.legal button:hover,
+.legal button:focus-visible { color: var(--glow); border-color: var(--glow); outline: none; }
+
+/* ── 關於與授權 ───────────────────────────────────── */
+#about {
+  width: min(680px, calc(100vw - 36px));
+  max-height: min(84vh, 760px);
+  padding: 0;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(19, 25, 25, 0.98), rgba(8, 11, 11, 0.99));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 30px 80px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+}
+#about[open] { display: flex; flex-direction: column; animation: rise 0.3s both; }
+#about::backdrop { background: rgba(3, 5, 5, 0.72); backdrop-filter: blur(6px); }
+#about header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+#about h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  color: var(--glow);
+}
+#about .body {
+  padding: 6px 20px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--dim);
+}
+#about h3 {
+  margin: 18px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--amber);
+}
+#about ul { margin: 0; padding: 0; list-style: none; }
+#about li { padding: 8px 0; border-top: 1px solid var(--line); }
+#about li:last-child { border-bottom: 1px solid var(--line); }
+#about li b { margin-right: 10px; font-weight: 600; color: var(--ink); }
+#about .credits li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+#about a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--faint); transition: color 0.2s, border-color 0.2s; }
+#about a:hover,
+#about a:focus-visible { color: var(--glow); border-color: var(--glow); outline: none; }
+#about p { margin: 12px 0 0; }
+#about details { margin-top: 16px; }
+#about summary { cursor: pointer; color: var(--ink); }
+#about summary:hover,
+#about summary:focus-visible { color: var(--glow); outline: none; }
+#about pre {
+  margin: 10px 0 0;
+  padding: 12px;
+  max-height: 320px;
+  overflow: auto;
+  font: 11px/1.6 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--dim);
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+}
+
 /* ── 提示訊息 ─────────────────────────────────────── */
 #toast {
   position: fixed;
@@ -1165,6 +1319,7 @@ body[data-mode="scope"] .preset .nav { display: none; }
       <h1 class="nosignal">NO<br>SIGNAL</h1>
       <p class="lede">選一個聲音來源，畫面就會跟著動。</p>
     </div>
+    <div class="pick">
     <ol class="sources">
       <li>
         <button type="button" data-source="capture">
@@ -1196,6 +1351,11 @@ body[data-mode="scope"] .preset .nav { display: none; }
         </button>
       </li>
     </ol>
+    <p class="legal">
+      <span class="warn"><em>注意</em>畫面會快速閃爍，對光敏感的人請留意。</span>
+      <button type="button" id="aboutOpen" aria-haspopup="dialog">關於與授權</button>
+    </p>
+    </div>
   </section>
 
   <footer id="deck">
@@ -1335,6 +1495,331 @@ body[data-mode="scope"] .preset .nav { display: none; }
     <div class="zone" data-zone="source"><b>當音源</b><span>播放檔案裡的聲音</span></div>
     <div class="zone" data-zone="visual"><b>當畫面</b><span>加入影像輪播</span></div>
   </div>
+
+  <dialog id="about" aria-labelledby="aboutTitle">
+    <header>
+      <h2 id="aboutTitle">關於與授權</h2>
+      <button type="button" class="key sm" id="aboutClose" title="關閉（Esc）" aria-label="關閉">
+        <svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>
+      </button>
+    </header>
+    <div class="body">
+      <h3>使用須知</h3>
+      <ul>
+        <li><b>閃爍</b>：特效、轉場與節拍反應會快速閃爍和變色，可能讓對光敏感的人不適，嚴重時可能誘發癲癇。有相關病史或感到不舒服時請停止使用。</li>
+        <li><b>你產出的內容</b>：截圖、錄影和浮動小窗的畫面與聲音，包含你放進來的音樂、照片、影片，以及社群作者寫的特效。這些內容的權利屬於各自的權利人；公開分享或商業使用前，請自行確認已經取得需要的授權。</li>
+        <li><b>隱私</b>：聲音與檔案只在你的瀏覽器裡處理，不會上傳到任何地方；截圖和錄影直接存到你的電腦。</li>
+        <li><b>無擔保</b>：這個工具依現狀提供，不附任何明示或默示的擔保。使用這個工具及其產出所造成的任何結果，由使用者自行負責。</li>
+      </ul>
+
+      <h3>來源與致謝</h3>
+      <ul class="credits">
+        <li><a href="https://github.com/jberg/butterchurn" target="_blank" rel="noopener noreferrer">Butterchurn</a><span>MilkDrop 特效引擎，MIT 授權</span></li>
+        <li><a href="https://github.com/jberg/butterchurn-presets" target="_blank" rel="noopener noreferrer">Butterchurn Presets</a><span>特效包，MIT 授權</span></li>
+        <li><a href="https://github.com/oliverlalan/Doto" target="_blank" rel="noopener noreferrer">Doto</a><span>字型，SIL Open Font License 1.1</span></li>
+        <li><a href="https://github.com/m4rc1e/Chakra-Petch" target="_blank" rel="noopener noreferrer">Chakra Petch</a><span>字型，SIL Open Font License 1.1</span></li>
+      </ul>
+      <p>MilkDrop 由 Ryan Geiss 創作；Butterchurn 是以 WebGL 重新實作的相容引擎。內建的特效由 MilkDrop 社群的眾多作者創作，作者名稱保留在各特效的名稱裡。</p>
+
+      <details>
+        <summary>完整的著作權與授權文字</summary>
+        <pre id="noticeText">Phosphor 內含下列第三方元件。各元件的著作權屬於原作者，依其授權條款散佈。
+This page bundles the third-party components listed below, each under its own license.
+
+========================================================================
+Butterchurn（MilkDrop 特效引擎）  butterchurn@2.6.7
+https://github.com/jberg/butterchurn
+========================================================================
+MIT License
+
+Copyright (c) 2013-2018 Jordan Berg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========================================================================
+Butterchurn Presets（特效包）  butterchurn-presets@2.4.7
+https://github.com/jberg/butterchurn-presets
+========================================================================
+MIT License
+
+Copyright (c) 2013-2018 Jordan Berg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========================================================================
+Doto（字型）  @fontsource/doto@5.3.1
+https://github.com/oliverlalan/Doto
+========================================================================
+Copyright 2024-2024 The Doto Project Authors (https://github.com/oliverlalan/Doto)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+========================================================================
+Chakra Petch（字型）  @fontsource/chakra-petch@5.3.1
+https://github.com/m4rc1e/Chakra-Petch
+========================================================================
+Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-LightItalic.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-Regular.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-Italic.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-Medium.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-MediumItalic.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-SemiBold.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-SemiBoldItalic.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-Bold.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-BoldItalic.ttf: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION &amp; CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+========================================================================
+Babel runtime helpers（Butterchurn 打包檔內含的輔助程式）  @babel/runtime
+https://github.com/babel/babel
+========================================================================
+MIT License
+
+Copyright (c) 2014-present Sebastian McKenzie and other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+========================================================================
+Math extensions polyfill（Butterchurn 打包檔內含）  ecma-proposal-math-extensions
+https://github.com/tc39/proposal-math-extensions
+========================================================================
+Author: Rick Waldron. Released under the MIT License, as declared in the package metadata;
+the package ships no separate license file. The MIT License text is reproduced above.
+
+========================================================================
+致謝 Credits
+========================================================================
+MilkDrop 由 Ryan Geiss 創作。Butterchurn 是以 WebGL 重新實作的 MilkDrop 2 相容引擎。
+內建的特效（presets）由 MilkDrop 社群的眾多作者創作，作者名稱保留在各特效的名稱裡。
+MilkDrop was created by Ryan Geiss. Butterchurn is a WebGL reimplementation of the MilkDrop 2
+visualizer. The bundled presets were written by many authors of the MilkDrop community; their
+names are kept in the preset titles.
+</pre>
+      </details>
+    </div>
+  </dialog>
 
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="file" accept="audio/*,video/*,.mkv" multiple hidden>
@@ -2264,6 +2749,7 @@ const el = {
   gl: $('#gl'),
   c2d: $('#c2d'),
   stage: $('#stage'),
+  about: $('#about'),
   reelPanel: $('#reelPanel'),
   reelCount: $('#reelCount'),
   reelOpts: $('#reelOpts'),
@@ -3936,8 +4422,17 @@ addEventListener('mousedown', (e) => {
 });
 addEventListener('resize', closeVolume);
 
+// ── 關於與授權 ──────────────────────────────────────
+$('#aboutOpen').addEventListener('click', () => el.about.showModal());
+$('#aboutClose').addEventListener('click', () => el.about.close());
+// 點到視窗外面的暗幕也關閉
+el.about.addEventListener('click', (e) => {
+  if (e.target === el.about) el.about.close();
+});
+
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (el.about.open) return; // 開著說明視窗時不觸發快捷鍵，Esc 由瀏覽器負責關閉
   if (e.target instanceof HTMLInputElement) return; // 在搜尋框打字或拖音量時不觸發快捷鍵
   const key = e.key.toLowerCase();
   const isFile = state.source?.kind === 'file';

@@ -248,3 +248,46 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+========================================================================
+Babel runtime helpers（Butterchurn 打包檔內含的輔助程式）  @babel/runtime
+https://github.com/babel/babel
+========================================================================
+MIT License
+
+Copyright (c) 2014-present Sebastian McKenzie and other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+========================================================================
+Math extensions polyfill（Butterchurn 打包檔內含）  ecma-proposal-math-extensions
+https://github.com/tc39/proposal-math-extensions
+========================================================================
+Author: Rick Waldron. Released under the MIT License, as declared in the package metadata;
+the package ships no separate license file. The MIT License text is reproduced above.
+
+========================================================================
+致謝 Credits
+========================================================================
+MilkDrop 由 Ryan Geiss 創作。Butterchurn 是以 WebGL 重新實作的 MilkDrop 2 相容引擎。
+內建的特效（presets）由 MilkDrop 社群的眾多作者創作，作者名稱保留在各特效的名稱裡。
+MilkDrop was created by Ryan Geiss. Butterchurn is a WebGL reimplementation of the MilkDrop 2
+visualizer. The bundled presets were written by many authors of the MilkDrop community; their
+names are kept in the preset titles.

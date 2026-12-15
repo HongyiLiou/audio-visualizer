@@ -61,6 +61,14 @@
 | `空白鍵` | 播放／暫停（開啟檔案時） |
 | `↑` `↓` | 音量（開啟檔案時） |
 
+## 使用須知
+
+- **閃爍**：特效、轉場與節拍反應會快速閃爍和變色，可能讓對光敏感的人不適，嚴重時可能誘發癲癇。有相關病史或感到不舒服時請停止使用。
+- **你產出的內容**：截圖、錄影和浮動小窗的畫面與聲音，包含你放進來的音樂、照片、影片，以及社群作者寫的特效。這些內容的權利屬於各自的權利人；公開分享或商業使用前，請自行確認已經取得需要的授權。
+- **無擔保**：這個工具依現狀提供，不附任何明示或默示的擔保。使用這個工具及其產出所造成的任何結果，由使用者自行負責。
+
+同樣的內容在頁面上的「關於與授權」也看得到（聲音來源選單的下方）。
+
 ## 資料夾
 
 | 路徑 | 內容 |
@@ -103,4 +111,12 @@ GitHub Pages 的網站是公開的，任何拿到網址的人都能開啟。
 | [Doto](https://github.com/oliverlalan/Doto) | SIL Open Font License 1.1 |
 | [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | SIL Open Font License 1.1 |
 
-完整的著作權與授權文字在 `docs/THIRD-PARTY-NOTICES.txt`，同一份內容也寫在 `docs/index.html` 的開頭。
+Butterchurn 的打包檔另外夾帶了兩個小元件，也都是 MIT 授權：[Babel runtime helpers](https://github.com/babel/babel) 與 [ecma-proposal-math-extensions](https://github.com/tc39/proposal-math-extensions)。
+
+MilkDrop 由 Ryan Geiss 創作；Butterchurn 是以 WebGL 重新實作的相容引擎。內建的特效由 MilkDrop 社群的眾多作者創作，作者名稱保留在各特效的名稱裡。
+
+完整的著作權與授權文字在 `docs/THIRD-PARTY-NOTICES.txt`。同一份內容也寫在 `docs/index.html` 的開頭，並且可以在頁面上的「關於與授權」展開閱讀。
+
+## 授權
+
+本專案自己的程式碼目前沒有採用開放原始碼授權。上面列出的第三方元件各自依其授權條款散佈。
