@@ -159,6 +159,7 @@ function stopSource() {
   audio.stop = null;
   state.source = null;
   delete document.body.dataset.source;
+  setClean(false); // 沒有來源時要看得到來源選單與面板
   scope.reset();
   closeVolume();
   renderReadout();
@@ -1053,6 +1054,30 @@ function wake() {
 }
 ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((type) => addEventListener(type, wake, { passive: true }));
 
+// ── 純畫面 ──────────────────────────────────────────
+// 閒置幾秒面板本來就會自己收起來，但滑鼠一動又會出現。純畫面是把它收著不放：
+// 滑鼠怎麼動都不會跳出來，要按 H、Esc 或點一下畫面才回來。沒有聲音來源時進不去。
+const isClean = () => document.body.classList.contains('clean');
+
+function setClean(on, announce = true) {
+  on = on && Boolean(state.source);
+  if (on === isClean()) return;
+  document.body.classList.toggle('clean', on);
+  el.deck.inert = on; // 收起來的按鈕不該還能用鍵盤選到
+  if (on) {
+    closePresets();
+    closeVolume();
+    document.activeElement?.blur();
+    if (announce) toast('面板已隱藏。按 H 或點一下畫面就會回來。', 3500);
+  } else {
+    wake();
+  }
+}
+// 點畫面任何地方都能叫回面板；按下隱藏鍵的那一下不算
+addEventListener('click', (e) => {
+  if (isClean() && !e.target.closest?.('#deck')) setClean(false);
+});
+
 // ── 事件 ────────────────────────────────────────────
 document.querySelectorAll('[data-source]').forEach((button) =>
   button.addEventListener('click', () => {
@@ -1095,6 +1120,7 @@ function toggleFullscreen() {
   else request.catch(() => toast('這個環境不允許全螢幕。', 3000));
 }
 $('#full').addEventListener('click', toggleFullscreen);
+$('#hide').addEventListener('click', () => setClean(true));
 
 el.prev.addEventListener('click', () => playAt(tracks.at - 1));
 el.next.addEventListener('click', () => playAt(tracks.at + 1));
@@ -1136,6 +1162,8 @@ addEventListener('keydown', (e) => {
   const isFile = state.source?.kind === 'file';
   if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
   else if (key === 'f') toggleFullscreen();
+  else if (key === 'h') setClean(!isClean());
+  else if (key === 'escape' && isClean()) setClean(false);
   else if (key === 'l') toggleLock();
   else if (key === ' ' && isFile && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault(); // 焦點在按鈕上時，空白鍵本來就會按下那顆按鈕
