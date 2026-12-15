@@ -20,6 +20,7 @@
     <canvas id="gl"></canvas>
     <canvas id="c2d"></canvas>
     <div class="crt"></div>
+    <canvas id="hud"></canvas>
   </main>
 
   <section id="chooser" aria-label="選擇聲音來源">
@@ -145,6 +146,9 @@
 
   <div id="outbar" role="group" aria-label="畫面輸出">
     <button class="key sm txt" id="ratio" type="button" title="畫面比例：畫面、截圖、錄影與浮動小窗都用這個比例（A）" aria-expanded="false" aria-controls="ratioMenu">視窗</button>
+    <button class="key sm" id="info" type="button" title="資訊顯示：在畫面上顯示時間、日期或曲名（T 開關時間）" aria-expanded="false" aria-controls="hudMenu">
+      <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3a9 9 0 110 18 9 9 0 010-18zm0 2a7 7 0 100 14 7 7 0 000-14z"/><path d="M11 7h2v4.6l3.2 1.9-1 1.7L11 12.7z"/></svg>
+    </button>
     <button class="key sm" id="pip" type="button" title="浮動小窗：把畫面彈成永遠在最上層的小視窗（I）" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 5h18v14H3zm2 2v10h14V7z"/><path d="M12 11.5h6V16h-6z"/></svg>
     </button>
@@ -156,6 +160,7 @@
     </button>
     <span id="recTime" hidden>0:00</span>
     <div id="ratioMenu" role="group" aria-label="畫面比例" hidden></div>
+    <div id="hudMenu" role="group" aria-label="資訊顯示" hidden></div>
   </div>
 
   <div id="volPop" role="group" aria-label="音量" hidden>

@@ -38,6 +38,13 @@ body.framed #stage { box-shadow: 0 0 0 1px var(--line); }
 }
 body[data-view="gl"] #gl,
 body[data-view="2d"] #c2d { opacity: 1; }
+/* 資訊層（時間、日期、曲名）疊在特效和掃描線上面 */
+#stage #hud { opacity: 1; pointer-events: none; transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* 面板或右上角的工具列顯示時，會蓋到靠下或靠右上的資訊：只在螢幕上把這一層挪開，
+   截圖與錄影用的是原本的位置，不受影響 */
+body[data-source]:not(.idle)[data-hud^="b"] #hud { transform: translateY(calc(-1 * var(--deck-h, 96px))); }
+body[data-source]:not(.idle)[data-hud="tr"] #hud { transform: translateY(58px); }
+body:not([data-source]) #stage #hud { opacity: 0; }
 
 .crt {
   position: absolute; inset: 0;
@@ -186,6 +193,21 @@ body.idle.recording #outbar .key:not(#rec) { display: none; }
   animation: rise 0.25s both;
 }
 #ratioMenu[hidden] { display: none; }
+#hudMenu {
+  position: absolute;
+  top: calc(100% + 8px); right: 0;
+  width: min(330px, calc(100vw - 36px));
+  background: linear-gradient(180deg, rgba(19, 25, 25, 0.96), rgba(8, 11, 11, 0.98));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 44px rgba(0, 0, 0, 0.65);
+  animation: rise 0.25s both;
+}
+#hudMenu[hidden] { display: none; }
+#hudMenu .cycle { flex-wrap: wrap; row-gap: 6px; }
+#hudMenu .cycle:first-child { border-top: 0; }
+#hudMenu .cycle[data-off="true"] { opacity: 0.4; }
+#info[aria-pressed="true"] { color: var(--glow); border-color: color-mix(in srgb, var(--glow) 55%, transparent); }
 #ratioMenu button {
   display: flex;
   justify-content: space-between;

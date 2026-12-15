@@ -8,6 +8,9 @@ const el = {
   gl: $('#gl'),
   c2d: $('#c2d'),
   stage: $('#stage'),
+  hud: $('#hud'),
+  info: $('#info'),
+  hudMenu: $('#hudMenu'),
   about: $('#about'),
   reelPanel: $('#reelPanel'),
   reelCount: $('#reelCount'),
@@ -595,6 +598,11 @@ function resize() {
   document.body.classList.toggle('framed', Boolean(spec));
   // 頻譜與波形用畫面上的大小當座標來畫，再整張放大到畫布的實際像素
   g.setTransform(el.c2d.width / view.w, 0, 0, el.c2d.height / view.h, 0, 0);
+  // 資訊層跟著用同樣的大小與座標；改畫布大小會清空內容，所以要它下一格重畫
+  el.hud.width = el.c2d.width;
+  el.hud.height = el.c2d.height;
+  hud.g.setTransform(el.hud.width / view.w, 0, 0, el.hud.height / view.h, 0, 0);
+  hud.key = null;
   scope.reset();
   syncDeckHeight();
   if (md.viz) {
@@ -1230,6 +1238,7 @@ function frame(now) {
   if (mode !== 'media' && reel.live) reel.suspend(); // 沒在播影像時把影片停下來
   const canvas = mode === 'milkdrop' && md.viz ? 'gl' : '2d';
   if (document.body.dataset.view !== canvas) document.body.dataset.view = canvas;
+  drawHud();
   // WebGL 的畫面只在剛畫完的這一刻讀得到，所以複製與截圖都要緊接在繪圖之後
   if (out.users || shot.pending) copyFrame();
   if (shot.pending) saveShot();
@@ -1261,6 +1270,11 @@ function copyFrame() {
   const dw = src.width * fit;
   const dh = src.height * fit;
   out.g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  // 畫面上有顯示資訊（時間、日期、曲名）的話，輸出也要有
+  if (hud.shown) {
+    const hf = Math.max(w / el.hud.width, h / el.hud.height);
+    out.g.drawImage(el.hud, (w - el.hud.width * hf) / 2, (h - el.hud.height * hf) / 2, el.hud.width * hf, el.hud.height * hf);
+  }
 }
 
 // 分頁切到背景後，瀏覽器會停掉 requestAnimationFrame，小窗和錄影就會定格。
@@ -1475,6 +1489,7 @@ function setAspect(key, announce = false) {
 }
 
 function openRatio() {
+  closeInfo();
   el.ratioMenu.hidden = false;
   el.ratio.setAttribute('aria-expanded', 'true');
 }
@@ -1493,6 +1508,202 @@ addEventListener('mousedown', (e) => {
   if (!el.ratioMenu.hidden && !el.ratioMenu.contains(e.target) && !el.ratio.contains(e.target)) closeRatio();
 });
 
+// ── 資訊顯示 ────────────────────────────────────────
+// 疊在畫面上的時間、日期與曲名。畫在自己的一層畫布上，內容有變才重畫（通常一秒一次）；
+// 截圖、錄影與浮動小窗輸出時再把這一層疊上去。
+const HUD_SHOW = [['time', '時間'], ['date', '日期'], ['title', '曲名']];
+const HUD_CHOICES = [
+  ['clock', '時間格式', [['24', '24 小時'], ['12', '12 小時']]],
+  ['seconds', '秒', [[false, '不顯示'], [true, '顯示']]],
+  ['pos', '位置', [['tl', '左上'], ['tr', '右上'], ['bl', '左下'], ['br', '右下'], ['c', '正中']]],
+  ['size', '大小', [['s', '小'], ['m', '中'], ['l', '大']]],
+];
+const hud = {
+  opts: { time: false, date: false, title: false, clock: '24', seconds: false, pos: 'tl', size: 'm' },
+  g: el.hud.getContext('2d'),
+  key: null, // 上次畫的內容；一樣就不重畫
+  shown: false,
+};
+try {
+  const saved = JSON.parse(store.get('hud') || '{}');
+  for (const [key] of HUD_SHOW) if (typeof saved[key] === 'boolean') hud.opts[key] = saved[key];
+  for (const [key, , choices] of HUD_CHOICES) if (choices.some(([value]) => value === saved[key])) hud.opts[key] = saved[key];
+} catch {}
+document.fonts?.ready.then(() => (hud.key = null)); // 字型載好後用正確的字重畫一次
+
+const HUD_DISPLAY = '"Doto", "Microsoft JhengHei UI", "PingFang TC", sans-serif';
+const HUD_UI = '"Chakra Petch", "Microsoft JhengHei UI", "PingFang TC", sans-serif';
+const HUD_SIZE = { s: 0.075, m: 0.12, l: 0.21 };
+const two = (n) => String(n).padStart(2, '0');
+
+// 這一格該顯示哪些字。回傳 null 表示什麼都不顯示。
+function hudContent() {
+  const o = hud.opts;
+  if (!state.source || !(o.time || o.date || o.title)) return null;
+  const d = new Date();
+  const out = { time: '', suffix: '', date: '', title: '' };
+  if (o.time) {
+    const h12 = o.clock === '12';
+    out.time = `${h12 ? d.getHours() % 12 || 12 : two(d.getHours())}:${two(d.getMinutes())}${o.seconds ? `:${two(d.getSeconds())}` : ''}`;
+    out.suffix = h12 ? (d.getHours() < 12 ? 'AM' : 'PM') : '';
+  }
+  if (o.date) out.date = `${d.getFullYear()}.${two(d.getMonth() + 1)}.${two(d.getDate())}  週${'日一二三四五六'[d.getDay()]}`;
+  if (o.title) {
+    out.title = state.source.label;
+    if (state.source.kind === 'file') {
+      const { currentTime, duration } = el.player;
+      out.title += `   ${clock(currentTime)}${Number.isFinite(duration) && duration > 0 ? ` / ${clock(duration)}` : ''}`;
+    }
+  }
+  return out;
+}
+
+// 太長的字（多半是檔名）裁到放得下，結尾補上刪節號
+function fitText(g, text, max) {
+  if (g.measureText(text).width <= max) return text;
+  let cut = text.length;
+  while (cut > 1 && g.measureText(`${text.slice(0, cut)}…`).width > max) cut--;
+  return `${text.slice(0, cut)}…`;
+}
+
+function drawHud() {
+  const content = hudContent();
+  const o = hud.opts;
+  const key = content ? [view.w, view.h, o.pos, o.size, content.time, content.suffix, content.date, content.title].join('|') : 'off';
+  if (key === hud.key) return;
+  hud.key = key;
+  hud.shown = Boolean(content);
+  const g2 = hud.g;
+  const { w, h } = view;
+  g2.clearRect(0, 0, w, h);
+  if (!content) return;
+
+  const base = Math.min(w, h);
+  const margin = base * 0.05;
+  const room = w - margin * 2;
+  // 每一列：文字、字型、字高。時間最大，其餘是它的幾分之一；沒有時間時其餘的放大一點
+  let timeSize = base * HUD_SIZE[o.size];
+  const small = Math.max(13, content.time ? timeSize * 0.27 : timeSize * 0.4);
+  const rows = [];
+  if (content.time) {
+    // 直式畫面上大字會超出寬度：量一下，放不下就等比縮小
+    g2.font = `900 ${timeSize}px ${HUD_DISPLAY}`;
+    const suffixW = content.suffix ? timeSize * 0.62 : 0;
+    const wide = g2.measureText(content.time).width + suffixW;
+    if (wide > room) timeSize *= room / wide;
+    rows.push({ text: content.time, font: `900 ${timeSize}px ${HUD_DISPLAY}`, size: timeSize, suffix: content.suffix });
+  }
+  if (content.date) rows.push({ text: content.date, font: `600 ${small}px ${HUD_UI}`, size: small, spacing: small * 0.12 });
+  if (content.title) rows.push({ text: content.title, font: `600 ${small}px ${HUD_UI}`, size: small, clip: true });
+
+  const gap = small * 0.55;
+  const total = rows.reduce((sum, row) => sum + row.size, 0) + gap * (rows.length - 1);
+  const align = o.pos === 'c' ? 'center' : o.pos.endsWith('l') ? 'left' : 'right';
+  const x = align === 'center' ? w / 2 : align === 'left' ? margin : w - margin;
+  let y = o.pos === 'c' ? (h - total) / 2 : o.pos.startsWith('t') ? margin : h - margin - total;
+
+  g2.save();
+  g2.textBaseline = 'top';
+  g2.textAlign = align;
+  for (const row of rows) {
+    g2.font = row.font;
+    if ('letterSpacing' in g2) g2.letterSpacing = `${row.spacing ?? 0}px`;
+    const text = row.clip ? fitText(g2, row.text, room) : row.text;
+    // AM／PM 用小字接在時間後面；靠右或置中時要把它的寬度算進去
+    const suffixSize = row.size * 0.3;
+    const suffixW = row.suffix ? row.size * 0.62 : 0;
+    const textW = g2.measureText(text).width;
+    const tx = align === 'left' ? x : align === 'right' ? x - suffixW : x - suffixW / 2;
+    const paint = () => {
+      g2.font = row.font;
+      g2.fillText(text, tx, y);
+      if (row.suffix) {
+        const sx = align === 'left' ? tx + textW : align === 'right' ? tx : tx + textW / 2;
+        g2.font = `600 ${suffixSize}px ${HUD_UI}`;
+        g2.textAlign = 'left';
+        g2.fillText(row.suffix, sx + row.size * 0.1, y + row.size * 0.52);
+        g2.textAlign = align;
+      }
+    };
+    // 底下的特效什麼顏色都有：先疊兩層深色的暈影把字托出來，再畫字本身
+    g2.shadowColor = 'rgba(0, 0, 0, 0.9)';
+    g2.shadowBlur = Math.max(4, row.size * 0.16);
+    g2.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    paint();
+    paint();
+    g2.shadowColor = row.suffix !== undefined ? 'rgba(77, 255, 210, 0.55)' : 'transparent';
+    g2.shadowBlur = row.suffix !== undefined ? row.size * 0.08 : 0;
+    g2.fillStyle = row.suffix !== undefined ? '#eafff8' : 'rgba(234, 255, 248, 0.92)';
+    paint();
+    y += row.size + gap;
+  }
+  g2.restore();
+}
+
+// 選單：最上面一列選要顯示哪些（可複選），下面幾列是時間格式、位置、大小
+function hudRow(label, key) {
+  const row = document.createElement('div');
+  row.className = 'cycle';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', label);
+  if (key) row.dataset.key = key;
+  const seg = document.createElement('div');
+  seg.className = 'seg';
+  row.append(Object.assign(document.createElement('span'), { className: 'lbl', textContent: label }), seg);
+  el.hudMenu.append(row);
+  return seg;
+}
+function hudButton(seg, text, key, value) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+  button.hudChoice = [key, value];
+  button.addEventListener('click', () => setHud(key, value === undefined ? !hud.opts[key] : value));
+  seg.append(button);
+}
+{
+  const seg = hudRow('顯示');
+  for (const [key, label] of HUD_SHOW) hudButton(seg, label, key);
+  for (const [key, label, choices] of HUD_CHOICES) {
+    const row = hudRow(label, key);
+    for (const [value, text] of choices) hudButton(row, text, key, value);
+  }
+}
+
+function renderHud() {
+  const o = hud.opts;
+  const any = o.time || o.date || o.title;
+  el.info.setAttribute('aria-pressed', String(any));
+  document.body.dataset.hud = any ? o.pos : ''; // 樣式用它判斷資訊會不會被面板蓋住
+  el.hudMenu.querySelectorAll('button').forEach((b) => {
+    const [key, value] = b.hudChoice;
+    b.setAttribute('aria-pressed', String(value === undefined ? o[key] : o[key] === value));
+  });
+  // 用不到的設定先淡掉：沒顯示時間就不用選時間格式，什麼都沒顯示就不用選位置和大小
+  el.hudMenu.querySelectorAll('.cycle[data-key]').forEach((row) => {
+    row.dataset.off = String(row.dataset.key === 'clock' || row.dataset.key === 'seconds' ? !o.time : !any);
+  });
+}
+
+function setHud(key, value, announce = false) {
+  hud.opts[key] = value;
+  store.set('hud', JSON.stringify(hud.opts));
+  renderHud();
+  if (announce) toast(`${HUD_SHOW.find(([k]) => k === key)[1]}顯示：${value ? '開' : '關'}`, 1800);
+}
+
+function openInfo() {
+  closeRatio();
+  el.hudMenu.hidden = false;
+  el.info.setAttribute('aria-expanded', 'true');
+}
+function closeInfo() {
+  el.hudMenu.hidden = true;
+  el.info.setAttribute('aria-expanded', 'false');
+}
+el.info.addEventListener('click', () => (el.hudMenu.hidden ? openInfo() : closeInfo()));
+addEventListener('mousedown', (e) => {
+  if (!el.hudMenu.hidden && !el.hudMenu.contains(e.target) && !el.info.contains(e.target)) closeInfo();
+});
+
 // ── 面板的顯示方式 ──────────────────────────────────
 // 三種：固定在畫面上（pin）、閒置 3.5 秒自動收起而滑鼠一動就回來（auto）、
 // 收著不放而要點一下畫面才回來（hide）。沒有聲音來源時面板一律顯示，才看得到來源選單。
@@ -1501,7 +1712,7 @@ const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') 
 const HIDE_AFTER = 3500;
 const deckHidden = () => document.body.classList.contains('idle');
 // 正在用面板或它的選單時不要收
-const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
+const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || !el.hudMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
 
 function showDeck() {
   document.body.classList.remove('idle');
@@ -1540,6 +1751,7 @@ function setDeckMode(mode, announce = false) {
     closeReel();
     closeVolume();
     closeRatio();
+    closeInfo();
     document.activeElement?.blur();
     hideDeck();
     toast('面板已收起。點一下畫面就會回來。', 3500);
@@ -1695,7 +1907,10 @@ addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return; // 在搜尋框打字或拖音量時不觸發快捷鍵
   const key = e.key.toLowerCase();
   const isFile = state.source?.kind === 'file';
-  if (key === 'escape' && !el.ratioMenu.hidden) {
+  if (key === 'escape' && !el.hudMenu.hidden) {
+    closeInfo();
+    el.info.focus();
+  } else if (key === 'escape' && !el.ratioMenu.hidden) {
     closeRatio();
     el.ratio.focus();
   } else if (key === 'escape' && !el.reelPanel.hidden) {
@@ -1708,6 +1923,7 @@ addEventListener('keydown', (e) => {
   else if (key === 'l') toggleLock();
   else if (key === 'i') togglePip();
   else if (key === 'c') takeShot();
+  else if (key === 't' && state.source) setHud('time', !hud.opts.time, true);
   else if (key === 'r') toggleRec();
   else if (key === 'a' && state.source) {
     const keys = Object.keys(ASPECTS);
@@ -1739,6 +1955,7 @@ renderCycle();
 renderDeckMode();
 renderAspect();
 renderReel();
+renderHud();
 setMode(state.mode);
 markCurrentPreset();
 setVolume(vol.value, false);
