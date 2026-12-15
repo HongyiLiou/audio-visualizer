@@ -52,6 +52,24 @@ const fontCss = FONTS.map(
     `@font-face{font-family:'${family}';font-style:normal;font-display:swap;font-weight:${weight};src:url(data:font/woff2;base64,${base64(path)}) format('woff2')}`,
 ).join('\n');
 
+// ── 特效 ────────────────────────────────────────────
+// butterchurn-presets 把特效分成好幾包，彼此有重複。這裡全部讀進來、同名的只留一份，
+// 再拿掉 src/preset-skip.json 列出的（實測編譯失敗或畫面全黑的），存成一份 JSON 內嵌進頁面。
+const PRESET_PACKS = ['butterchurnPresets', 'butterchurnPresetsExtra', 'butterchurnPresetsExtra2', 'butterchurnPresetsMD1'];
+function loadPack(name) {
+  const module = { exports: {} };
+  new Function('module', 'exports', 'self', read(`./node_modules/butterchurn-presets/lib/${name}.min.js`))(module, module.exports, {});
+  return (module.exports.default ?? module.exports).getPresets();
+}
+const skip = new Set(JSON.parse(read('./src/preset-skip.json')).map((entry) => entry.name));
+const presets = {};
+for (const pack of PRESET_PACKS) {
+  for (const [name, preset] of Object.entries(loadPack(pack))) if (!skip.has(name)) presets[name] = preset;
+}
+for (const name of skip) if (!PRESET_PACKS.some((pack) => name in loadPack(pack))) throw new Error(`preset-skip.json 裡有不存在的特效：${name}`);
+// 放在 <script type="application/json"> 裡：把 < 換掉，內容就不可能提早結束標籤
+const presetJson = JSON.stringify(presets).replace(/</g, '\\u003c');
+
 // ── 程式 ────────────────────────────────────────────
 // 兩個模組併成一段：visuals.js 包進函式裡，避免跟 app.js 的名稱相撞
 const visuals = read('./src/visuals.js').replace(/^export /gm, '');
@@ -68,11 +86,7 @@ html = swap(
   `<script src="https://cdn.jsdelivr.net/npm/butterchurn@2.6.7/lib/butterchurn.min.js"></script>`,
   `<script>${inlineSafe(read('./node_modules/butterchurn/lib/butterchurn.min.js'))}</script>`,
 );
-html = swap(
-  html,
-  `<script src="https://cdn.jsdelivr.net/npm/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js"></script>`,
-  `<script>${inlineSafe(read('./node_modules/butterchurn-presets/lib/butterchurnPresets.min.js'))}</script>`,
-);
+html = swap(html, `<script id="presetData" type="application/json">{}</script>`, `<script id="presetData" type="application/json">${presetJson}</script>`);
 html = swap(html, `<script type="module" src="app.js"></script>`, `<script type="module">\n${inlineSafe(bundle)}\n</script>`);
 
 const markup = html.replace(/<!--[\s\S]*?-->/, '').replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/, '');
@@ -83,4 +97,4 @@ writeFileSync(new URL('./docs/index.html', import.meta.url), html);
 writeFileSync(new URL('./docs/THIRD-PARTY-NOTICES.txt', import.meta.url), notices);
 // 告訴 GitHub Pages 這裡是現成的靜態檔案，不必再用 Jekyll 處理
 writeFileSync(new URL('./docs/.nojekyll', import.meta.url), '');
-console.log(`docs/index.html  ${(Buffer.byteLength(html) / 1024).toFixed(0)} KB`);
+console.log(`docs/index.html  ${(Buffer.byteLength(html) / 1024).toFixed(0)} KB，${Object.keys(presets).length} 個特效（略過 ${skip.size} 個）`);

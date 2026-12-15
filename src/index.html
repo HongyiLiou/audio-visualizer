@@ -136,6 +136,19 @@
     </div>
   </footer>
 
+  <div id="outbar" role="group" aria-label="畫面輸出">
+    <button class="key sm" id="pip" type="button" title="浮動小窗：把畫面彈成永遠在最上層的小視窗（I）" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 5h18v14H3zm2 2v10h14V7z"/><path d="M12 11.5h6V16h-6z"/></svg>
+    </button>
+    <button class="key sm" id="shot" type="button" title="把目前的畫面存成圖片（C）">
+      <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 4L7.4 6H4v13h16V6h-3.4L15 4zm3 4.5a4 4 0 110 8 4 4 0 010-8zm0 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
+    </button>
+    <button class="key sm" id="rec" type="button" title="錄影：把畫面和聲音錄成影片檔，再按一次停止並存檔（R）" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path class="dot" d="M12 6.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11z"/><path class="stop" d="M7.5 7.5h9v9h-9z"/></svg>
+    </button>
+    <span id="recTime" hidden>0:00</span>
+  </div>
+
   <div id="volPop" role="group" aria-label="音量" hidden>
     <input id="volRange" type="range" min="0" max="100" step="1" value="80" aria-label="音量">
     <output id="volValue" for="volRange">80</output>
@@ -169,7 +182,7 @@
   <audio id="player" hidden></audio>
 
   <script src="https://cdn.jsdelivr.net/npm/butterchurn@2.6.7/lib/butterchurn.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/butterchurn-presets@2.4.7/lib/butterchurnPresets.min.js"></script>
+  <script id="presetData" type="application/json">{}</script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

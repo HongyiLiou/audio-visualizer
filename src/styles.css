@@ -142,6 +142,51 @@ body[data-source] #chooser { opacity: 0; visibility: hidden; }
      下面收起面板的規則就永遠不會生效 */
   animation: rise 0.8s 0.5s backwards;
 }
+/* ── 畫面輸出：浮動小窗、截圖、錄影 ────────────────── */
+/* 浮在右上角，跟著面板一起收起；錄影中則留下錄影鍵與時間，隨時看得到、按得到 */
+#outbar {
+  position: fixed;
+  top: 18px; right: 18px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: linear-gradient(180deg, rgba(19, 25, 25, 0.84), rgba(8, 11, 11, 0.92));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  backdrop-filter: blur(16px) saturate(1.25);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 32px rgba(0, 0, 0, 0.5);
+  transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.55s, visibility 0s;
+}
+body:not([data-source]) #outbar { display: none; }
+body.idle:not(.recording) #outbar {
+  transform: translateY(calc(-100% - 26px));
+  opacity: 0;
+  visibility: hidden; /* 收起來的按鈕不該還能用鍵盤選到 */
+  transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.55s, visibility 0s 0.55s;
+}
+body.idle.recording #outbar .key:not(#rec) { display: none; }
+#rec { --rec: #ff5b4a; color: var(--rec); }
+#rec .stop { display: none; }
+#rec:hover:not(:disabled) { color: var(--rec); border-color: color-mix(in srgb, var(--rec) 60%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--rec) 30%, transparent); }
+#rec[aria-pressed="true"] { color: #1a0503; background: var(--rec); border-color: var(--rec); animation: recPulse 1.6s ease-in-out infinite; }
+#rec[aria-pressed="true"] .dot { display: none; }
+#rec[aria-pressed="true"] .stop { display: inline; }
+#recTime {
+  min-width: 3.2em;
+  padding-right: 4px;
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ff5b4a;
+  text-shadow: 0 0 10px rgba(255, 91, 74, 0.55);
+}
+@keyframes recPulse {
+  50% { box-shadow: 0 0 18px rgba(255, 91, 74, 0.7); }
+}
+
 /* 面板收起（自動或手動）：滑到畫面下方。游標另外計時，停著不動才藏 */
 body.idle #deck { transform: translateY(calc(100% + 26px)); opacity: 0; pointer-events: none; }
 body.nocursor { cursor: none; }

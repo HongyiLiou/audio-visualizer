@@ -7,6 +7,10 @@ const el = {
   gl: $('#gl'),
   c2d: $('#c2d'),
   deck: $('#deck'),
+  outbar: $('#outbar'),
+  pip: $('#pip'),
+  rec: $('#rec'),
+  recTime: $('#recTime'),
   title: $('#title'),
   titleText: $('#titleText'),
   sub: $('#sub'),
@@ -143,6 +147,7 @@ function ensureAudio() {
 }
 
 function setSource(kind, label, stop, detail = '') {
+  if (state.source?.kind !== kind) stopRec(); // 換了來源，錄到一半的影片先存檔
   resetLevel();
   beat.reset();
   audio.stop = stop;
@@ -155,6 +160,8 @@ function setSource(kind, label, stop, detail = '') {
 }
 
 function stopSource() {
+  stopRec();
+  if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
   audio.stop?.();
   audio.stop = null;
   state.source = null;
@@ -548,10 +555,10 @@ const md = {
 // 特效清單不依賴音訊，啟動時就先讀進來，選單在選來源之前也能用。
 // 上次鎖定的特效會還原；沒鎖定就隨機挑一個開始。
 try {
-  const pack = window.butterchurnPresets?.default ?? window.butterchurnPresets;
-  md.presets = pack.getPresets();
+  md.presets = JSON.parse($('#presetData').textContent); // 打包時把所有特效包合併成這一份
   md.keys = Object.keys(md.presets).sort((a, b) => a.localeCompare(b));
   const saved = md.locked ? md.keys.indexOf(store.get('preset')) : -1;
+  if (!md.keys.length) throw new Error('特效清單是空的');
   md.idx = saved >= 0 ? saved : Math.floor(Math.random() * md.keys.length);
 } catch (err) {
   console.error('讀不到 MilkDrop 特效清單', err);
@@ -1006,9 +1013,13 @@ function closeVolume() {
 const idle = { freq: new Uint8Array(2048), wave: new Uint8Array(4096), sampleRate: 48000 };
 let last = performance.now();
 
+function loop(now) {
+  requestAnimationFrame(loop);
+  frame(now);
+}
+
 function frame(now) {
-  requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
 
   let data = idle;
@@ -1035,10 +1046,224 @@ function frame(now) {
   }
   const canvas = mode === 'milkdrop' && md.viz ? 'gl' : '2d';
   if (document.body.dataset.view !== canvas) document.body.dataset.view = canvas;
+  // WebGL 的畫面只在剛畫完的這一刻讀得到，所以複製與截圖都要緊接在繪圖之後
+  if (out.users || shot.pending) copyFrame();
+  if (shot.pending) saveShot();
 
   updateMeter(data.wave, dt);
   updateProgress();
 }
+
+// ── 畫面輸出：浮動小窗、截圖、錄影 ──────────────────
+// 畫面分在兩張畫布上（MilkDrop 用 WebGL，頻譜與波形用 2D），所以另外準備一張「輸出」畫布，
+// 需要時每一格把正在顯示的那張複製過去。浮動小窗與錄影都從這張畫布取畫面，截圖也是。
+const out = { canvas: document.createElement('canvas'), g: null, users: 0, stream: null, lock: null, ticker: null };
+out.g = out.canvas.getContext('2d', { alpha: false });
+const OUT_MAX = 1920; // 輸出的長邊上限
+const even = (n) => Math.max(2, Math.round(n / 2) * 2); // 影片編碼器要偶數的寬高
+
+function copyFrame() {
+  const src = document.body.dataset.view === 'gl' ? el.gl : el.c2d;
+  // 錄影途中畫面大小不能變，所以錄影時固定用開始那一刻的大小
+  const scale = Math.min(1, OUT_MAX / Math.max(src.width, src.height));
+  const w = out.lock?.w ?? even(src.width * scale);
+  const h = out.lock?.h ?? even(src.height * scale);
+  if (out.canvas.width !== w || out.canvas.height !== h) {
+    out.canvas.width = w;
+    out.canvas.height = h;
+  }
+  // 視窗比例跟輸出不一樣時（錄影途中改了視窗大小），置中裁切填滿
+  const fit = Math.max(w / src.width, h / src.height);
+  const dw = src.width * fit;
+  const dh = src.height * fit;
+  out.g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+// 分頁切到背景後，瀏覽器會停掉 requestAnimationFrame，小窗和錄影就會定格。
+// 有人在用輸出畫布的期間，另外開一個不受這個限制的計時器；主迴圈停了就由它補畫。
+function useOut(delta) {
+  out.users = Math.max(0, out.users + delta);
+  if (out.users && !out.ticker) {
+    try {
+      const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' }));
+      out.ticker = new Worker(url);
+      out.ticker.url = url;
+      out.ticker.onmessage = () => {
+        const now = performance.now();
+        if (now - last > 25) frame(now); // 主迴圈還在跑的話（每 17 毫秒一格）就不用補
+      };
+    } catch (err) {
+      console.warn('背景計時器無法啟動，分頁切到背景時畫面會停住', err);
+    }
+  } else if (!out.users && out.ticker) {
+    out.ticker.terminate();
+    URL.revokeObjectURL(out.ticker.url);
+    out.ticker = null;
+  }
+}
+
+function outStream() {
+  out.stream ??= out.canvas.captureStream(30);
+  return out.stream;
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+function stamp() {
+  const d = new Date();
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+
+// 截圖：記下要拍，等主迴圈畫完下一格再存
+const shot = { pending: false };
+function takeShot() {
+  if (state.source) shot.pending = true;
+}
+function saveShot() {
+  shot.pending = false;
+  out.canvas.toBlob((blob) => {
+    if (!blob) return toast('截圖失敗。', 3000);
+    download(blob, `phosphor-${stamp()}.png`);
+    toast('畫面已存成圖片，在瀏覽器的下載資料夾裡。', 3000);
+  }, 'image/png');
+}
+
+// 浮動小窗（子母畫面）：把輸出畫布當成影片播放，再請瀏覽器把這段影片彈成小視窗
+const pip = { video: null, busy: false };
+const pipSupported = () => Boolean(document.pictureInPictureEnabled && HTMLVideoElement.prototype.requestPictureInPicture && out.canvas.captureStream);
+
+async function togglePip() {
+  if (document.pictureInPictureElement) {
+    document.exitPictureInPicture().catch(() => {});
+    return;
+  }
+  if (!state.source || pip.busy) return;
+  if (!pipSupported()) return toast('這個瀏覽器不支援浮動小窗，請改用 Chrome 或 Edge。', 5000);
+  pip.busy = true;
+  useOut(1);
+  try {
+    if (!pip.video) {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = outStream();
+      video.addEventListener('enterpictureinpicture', () => {
+        el.pip.setAttribute('aria-pressed', 'true');
+        toast('浮動小窗已開啟。這個分頁要留著別關，切到別的分頁或視窗都沒關係。', 5000);
+      });
+      video.addEventListener('leavepictureinpicture', () => {
+        el.pip.setAttribute('aria-pressed', 'false');
+        video.pause();
+        useOut(-1);
+      });
+      pip.video = video;
+    }
+    copyFrame(); // 先送出一格，影片才知道自己的大小
+    await pip.video.play();
+    if (pip.video.readyState < 1) await new Promise((done) => pip.video.addEventListener('loadedmetadata', done, { once: true }));
+    await pip.video.requestPictureInPicture();
+  } catch (err) {
+    console.warn('浮動小窗開啟失敗', err);
+    pip.video?.pause();
+    useOut(-1);
+    toast('浮動小窗開不起來，這個環境可能不允許。', 4000);
+  } finally {
+    pip.busy = false;
+  }
+}
+
+// 錄影：畫面取自輸出畫布，聲音取自所有來源匯入的那個點（tap），兩者一起交給瀏覽器編碼。
+// 全程在這台電腦上完成，停止時存成一個檔案下載。示範訊號本來就不出聲，所以只錄畫面。
+const rec = { recorder: null, chunks: [], dest: null, startedAt: 0, timer: 0 };
+const REC_TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+const REC_MAX = 10 * 60 * 1000; // 影片先存在記憶體裡，太長會吃光；到這個長度自動停止存檔
+
+function startRec() {
+  if (!state.source || rec.recorder) return;
+  const type = window.MediaRecorder && out.canvas.captureStream ? REC_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) : null;
+  if (!type) return toast('這個瀏覽器不支援錄影。', 4000);
+  useOut(1);
+  try {
+    out.lock = null;
+    copyFrame();
+    out.lock = { w: out.canvas.width, h: out.canvas.height };
+    const tracks = [...outStream().getVideoTracks()];
+    if (state.source.kind !== 'demo') {
+      rec.dest = audio.ctx.createMediaStreamDestination();
+      audio.tap.connect(rec.dest);
+      tracks.push(...rec.dest.stream.getAudioTracks());
+    }
+    const recorder = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 192_000 });
+    rec.chunks = [];
+    recorder.addEventListener('dataavailable', (e) => e.data.size && rec.chunks.push(e.data));
+    recorder.addEventListener('stop', finishRec);
+    recorder.addEventListener('error', () => stopRec());
+    recorder.start(1000);
+    rec.recorder = recorder;
+  } catch (err) {
+    console.warn('錄影無法開始', err);
+    releaseRec();
+    return toast('錄影無法開始。', 4000);
+  }
+  rec.startedAt = performance.now();
+  rec.timer = setInterval(() => {
+    const elapsed = performance.now() - rec.startedAt;
+    el.recTime.textContent = clock(elapsed / 1000);
+    if (elapsed >= REC_MAX) stopRec();
+  }, 250);
+  document.body.classList.add('recording');
+  el.rec.setAttribute('aria-pressed', 'true');
+  el.recTime.textContent = '0:00';
+  el.recTime.hidden = false;
+  toast(`錄影中，再按一次錄影鍵就停止並存檔。最長 ${REC_MAX / 60000} 分鐘。`, 4000);
+}
+
+function stopRec() {
+  if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop(); // 存檔在 finishRec
+}
+
+function releaseRec() {
+  clearInterval(rec.timer);
+  if (rec.dest) {
+    try {
+      audio.tap.disconnect(rec.dest);
+    } catch {}
+    rec.dest = null;
+  }
+  rec.recorder = null;
+  out.lock = null;
+  useOut(-1);
+  document.body.classList.remove('recording');
+  el.rec.setAttribute('aria-pressed', 'false');
+  el.recTime.hidden = true;
+}
+
+function finishRec() {
+  const type = rec.recorder?.mimeType || 'video/webm';
+  const length = clock((performance.now() - rec.startedAt) / 1000);
+  const blob = new Blob(rec.chunks, { type });
+  rec.chunks = [];
+  releaseRec();
+  if (!blob.size) return toast('沒有錄到內容。', 4000);
+  download(blob, `phosphor-${stamp()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
+  toast(`錄影已存檔（${length}），在瀏覽器的下載資料夾裡。`, 5000);
+}
+
+const toggleRec = () => (rec.recorder ? stopRec() : startRec());
+// 錄影只存在記憶體裡，直接關掉分頁就沒了，先提醒一聲
+addEventListener('beforeunload', (e) => {
+  if (rec.recorder) e.preventDefault();
+});
 
 // ── 面板的顯示方式 ──────────────────────────────────
 // 三種：固定在畫面上（pin）、閒置 3.5 秒自動收起而滑鼠一動就回來（auto）、
@@ -1048,7 +1273,7 @@ const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') 
 const HIDE_AFTER = 3500;
 const deckHidden = () => document.body.classList.contains('idle');
 // 正在用面板或它的選單時不要收
-const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover');
+const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
 
 function showDeck() {
   document.body.classList.remove('idle');
@@ -1100,7 +1325,7 @@ function setDeckMode(mode, announce = false) {
 );
 addEventListener('click', (e) => {
   // 按下「收起」的那一下發生在面板上，不算
-  if (deck.mode === 'hide' && deckHidden() && !e.target.closest?.('#deck')) wake();
+  if (deck.mode === 'hide' && deckHidden() && !e.target.closest?.('#deck, #outbar')) wake();
 });
 
 // 滑鼠游標：有聲音來源時，停著不動幾秒就藏起來，一動就回來。跟面板的顯示方式無關。
@@ -1155,6 +1380,9 @@ function toggleFullscreen() {
   else request.catch(() => toast('這個環境不允許全螢幕。', 3000));
 }
 $('#full').addEventListener('click', toggleFullscreen);
+el.pip.addEventListener('click', togglePip);
+$('#shot').addEventListener('click', takeShot);
+el.rec.addEventListener('click', toggleRec);
 document.querySelectorAll('[data-deck]').forEach((b) => b.addEventListener('click', () => setDeckMode(b.dataset.deck)));
 
 el.prev.addEventListener('click', () => playAt(tracks.at - 1));
@@ -1200,6 +1428,9 @@ addEventListener('keydown', (e) => {
   else if (key === 'h') setDeckMode(DECK_MODES[(DECK_MODES.indexOf(deck.mode) + 1) % DECK_MODES.length], true);
   else if (key === 'escape' && deck.mode === 'hide' && deckHidden()) wake();
   else if (key === 'l') toggleLock();
+  else if (key === 'i') togglePip();
+  else if (key === 'c') takeShot();
+  else if (key === 'r') toggleRec();
   else if (key === ' ' && isFile && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault(); // 焦點在按鈕上時，空白鍵本來就會按下那顆按鈕
     togglePlay();
@@ -1230,5 +1461,5 @@ markCurrentPreset();
 setVolume(vol.value, false);
 resize();
 renderReadout();
-requestAnimationFrame(frame);
+requestAnimationFrame(loop);
 document.fonts?.ready.then(resize);
