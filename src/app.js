@@ -159,7 +159,6 @@ function stopSource() {
   audio.stop = null;
   state.source = null;
   delete document.body.dataset.source;
-  setClean(false); // 沒有來源時要看得到來源選單與面板
   scope.reset();
   closeVolume();
   renderReadout();
@@ -1041,42 +1040,78 @@ function frame(now) {
   updateProgress();
 }
 
-// ── 閒置時收起面板 ──────────────────────────────────
-let idleTimer;
-function wake() {
+// ── 面板的顯示方式 ──────────────────────────────────
+// 三種：固定在畫面上（pin）、閒置 3.5 秒自動收起而滑鼠一動就回來（auto）、
+// 收著不放而要點一下畫面才回來（hide）。沒有聲音來源時面板一律顯示，才看得到來源選單。
+const DECK_MODES = ['pin', 'auto', 'hide'];
+const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') : 'auto', timer: 0 };
+const HIDE_AFTER = 3500;
+const deckHidden = () => document.body.classList.contains('idle');
+// 正在用面板或它的選單時不要收
+const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover');
+
+function showDeck() {
   document.body.classList.remove('idle');
-  clearTimeout(idleTimer);
-  if (!state.source) return;
-  idleTimer = setTimeout(() => {
-    if (!el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover')) return wake();
-    document.body.classList.add('idle');
-  }, 3500);
+  el.deck.inert = false;
 }
-['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((type) => addEventListener(type, wake, { passive: true }));
 
-// ── 純畫面 ──────────────────────────────────────────
-// 閒置幾秒面板本來就會自己收起來，但滑鼠一動又會出現。純畫面是把它收著不放：
-// 滑鼠怎麼動都不會跳出來，要按 H、Esc 或點一下畫面才回來。沒有聲音來源時進不去。
-const isClean = () => document.body.classList.contains('clean');
+function hideDeck() {
+  clearTimeout(deck.timer);
+  document.body.classList.add('idle');
+  el.deck.inert = true; // 收起來的按鈕不該還能用鍵盤選到
+}
 
-function setClean(on, announce = true) {
-  on = on && Boolean(state.source);
-  if (on === isClean()) return;
-  document.body.classList.toggle('clean', on);
-  el.deck.inert = on; // 收起來的按鈕不該還能用鍵盤選到
-  if (on) {
+function armHide() {
+  clearTimeout(deck.timer);
+  if (!state.source || deck.mode === 'pin') return;
+  deck.timer = setTimeout(() => (deckInUse() ? armHide() : hideDeck()), HIDE_AFTER);
+}
+
+// 把面板叫出來。之後會不會再收起來，看目前是哪一種顯示方式。
+function wake() {
+  showDeck();
+  showCursor();
+  armHide();
+}
+
+function renderDeckMode() {
+  document.querySelectorAll('[data-deck]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.deck === deck.mode)));
+}
+
+function setDeckMode(mode, announce = false) {
+  deck.mode = mode;
+  store.set('deck', mode);
+  renderDeckMode();
+  if (mode === 'hide' && state.source) {
     closePresets();
     closeVolume();
     document.activeElement?.blur();
-    if (announce) toast('面板已隱藏。按 H 或點一下畫面就會回來。', 3500);
-  } else {
-    wake();
+    hideDeck();
+    toast('面板已收起。點一下畫面就會回來。', 3500);
+    return;
   }
+  wake();
+  if (announce) toast(mode === 'pin' ? '面板：固定顯示' : mode === 'auto' ? '面板：閒置時自動收起' : '面板：收起（有聲音來源時生效）', 2200);
 }
-// 點畫面任何地方都能叫回面板；按下隱藏鍵的那一下不算
+
+// 滑鼠與鍵盤的動作只有在「自動」時會把面板叫回來；「收起」時要點一下畫面才算
+['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((type) =>
+  addEventListener(type, () => deck.mode !== 'hide' && wake(), { passive: true }),
+);
 addEventListener('click', (e) => {
-  if (isClean() && !e.target.closest?.('#deck')) setClean(false);
+  // 按下「收起」的那一下發生在面板上，不算
+  if (deck.mode === 'hide' && deckHidden() && !e.target.closest?.('#deck')) wake();
 });
+
+// 滑鼠游標：有聲音來源時，停著不動幾秒就藏起來，一動就回來。跟面板的顯示方式無關。
+let cursorTimer;
+function showCursor() {
+  document.body.classList.remove('nocursor');
+  clearTimeout(cursorTimer);
+  if (!state.source) return;
+  cursorTimer = setTimeout(() => (deckInUse() ? showCursor() : document.body.classList.add('nocursor')), HIDE_AFTER);
+}
+['mousemove', 'mousedown'].forEach((type) => addEventListener(type, showCursor, { passive: true }));
 
 // ── 事件 ────────────────────────────────────────────
 document.querySelectorAll('[data-source]').forEach((button) =>
@@ -1120,7 +1155,7 @@ function toggleFullscreen() {
   else request.catch(() => toast('這個環境不允許全螢幕。', 3000));
 }
 $('#full').addEventListener('click', toggleFullscreen);
-$('#hide').addEventListener('click', () => setClean(true));
+document.querySelectorAll('[data-deck]').forEach((b) => b.addEventListener('click', () => setDeckMode(b.dataset.deck)));
 
 el.prev.addEventListener('click', () => playAt(tracks.at - 1));
 el.next.addEventListener('click', () => playAt(tracks.at + 1));
@@ -1162,8 +1197,8 @@ addEventListener('keydown', (e) => {
   const isFile = state.source?.kind === 'file';
   if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
   else if (key === 'f') toggleFullscreen();
-  else if (key === 'h') setClean(!isClean());
-  else if (key === 'escape' && isClean()) setClean(false);
+  else if (key === 'h') setDeckMode(DECK_MODES[(DECK_MODES.indexOf(deck.mode) + 1) % DECK_MODES.length], true);
+  else if (key === 'escape' && deck.mode === 'hide' && deckHidden()) wake();
   else if (key === 'l') toggleLock();
   else if (key === ' ' && isFile && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault(); // 焦點在按鈕上時，空白鍵本來就會按下那顆按鈕
@@ -1188,6 +1223,7 @@ setScope(md.scope);
 el.presetFav.disabled = md.failed;
 el.presetLock.setAttribute('aria-pressed', String(md.locked));
 renderCycle();
+renderDeckMode();
 el.presetMenu.disabled = md.failed;
 setMode(state.mode);
 markCurrentPreset();

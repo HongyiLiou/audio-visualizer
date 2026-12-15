@@ -399,7 +399,7 @@ body[data-source] #chooser { opacity: 0; visibility: hidden; }
   position: fixed;
   left: 18px; right: 18px; bottom: 18px;
   display: grid;
-  grid-template-columns: minmax(260px, 1.2fr) auto auto minmax(300px, 1fr) auto;
+  grid-template-columns: minmax(260px, 1.2fr) auto auto minmax(300px, 1fr) auto auto;
   background: linear-gradient(180deg, rgba(19, 25, 25, 0.84), rgba(8, 11, 11, 0.92));
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -410,14 +410,12 @@ body[data-source] #chooser { opacity: 0; visibility: hidden; }
      下面收起面板的規則就永遠不會生效 */
   animation: rise 0.8s 0.5s backwards;
 }
-body.idle { cursor: none; }
-body.idle #deck { transform: translateY(calc(100% + 26px)); opacity: 0; }
-/* 純畫面：跟閒置時一樣收到畫面外，但滑鼠動了也不會回來 */
-body.clean { cursor: none; }
-body.clean #deck { transform: translateY(calc(100% + 26px)); opacity: 0; pointer-events: none; }
+/* 面板收起（自動或手動）：滑到畫面下方。游標另外計時，停著不動才藏 */
+body.idle #deck { transform: translateY(calc(100% + 26px)); opacity: 0; pointer-events: none; }
+body.nocursor { cursor: none; }
 /* 播放、上下首、音量只有在播自己開的檔案時才有東西可控制，其他來源整組收起來 */
 body:not([data-source="file"]) .grp.transport { display: none; }
-body:not([data-source="file"]) #deck { grid-template-columns: minmax(260px, 1.2fr) auto minmax(300px, 1fr) auto; }
+body:not([data-source="file"]) #deck { grid-template-columns: minmax(260px, 1.2fr) auto minmax(300px, 1fr) auto auto; }
 
 .grp {
   position: relative;
@@ -590,6 +588,7 @@ body:not([data-source="file"]) #deck { grid-template-columns: minmax(260px, 1.2f
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.14em;
+  white-space: nowrap;
   color: var(--dim);
   background: none;
   border: 0;
@@ -863,9 +862,9 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
 }
 
 /* ── 窄畫面 ───────────────────────────────────────── */
-@media (max-width: 1280px) {
-  #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto auto; }
-  body:not([data-source="file"]) #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto; }
+@media (max-width: 1400px) {
+  #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto auto auto; }
+  body:not([data-source="file"]) #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto auto; }
   .preset .pname,
   .preset .key:not(#presetMenu) { display: none; }
 }
@@ -957,26 +956,28 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
   .sources button { padding-top: 14px; padding-bottom: 14px; }
 }
 
-/* 窄視窗裡播放控制不能消失：面板改成自動換行 */
 @media (max-width: 820px) {
   /* 還沒選來源時面板沒有東西可控制，收起來把空間讓給來源選單 */
   body:not([data-source]) #deck { display: none; }
   #chooser { padding-bottom: 7vh; }
-  #deck { display: flex; flex-wrap: wrap; }
-  .grp { flex: 1 1 auto; padding: 24px 12px 12px; }
-  .grp::before { left: 12px; }
-  .grp.now { flex-basis: 100%; }
-  .grp.transport { display: flex; order: 1; border-left: 0; }
-  .grp.tools { order: 2; }
-  .grp.mode { order: 3; border-left: 1px solid var(--line); }
-  .grp.preset { order: 4; }
-  #presets { max-height: min(50vh, 520px); }
-  #toast { bottom: calc(var(--deck-h, 0px) + 34px); }
 }
-@media (max-width: 640px) {
-  /* 三顆以上排不進同一列：模式與特效換到下一列，並補上分隔線 */
-  .grp.mode { border-left: 0; }
-  .grp.mode, .grp.preset { border-top: 1px solid var(--line); }
+/* 面板排不進一列時改成自動換行：第一列是正在播放，其餘各組依序往下排。
+   只在有聲音來源時這樣做，來源選單畫面要把高度留給選單。 */
+@media (max-width: 1100px) {
+  .seg button { padding: 0 10px; letter-spacing: 0.08em; }
+  #deck { grid-template-columns: minmax(170px, 1fr) auto auto auto auto auto; }
+  body:not([data-source="file"]) #deck { grid-template-columns: minmax(170px, 1fr) auto auto auto auto; }
+  .grp { padding-left: 12px; padding-right: 12px; }
+  .grp::before { left: 12px; }
+  body[data-source] #deck { display: flex; flex-wrap: wrap; overflow: hidden; }
+  body[data-source] .grp { flex: 1 1 auto; padding: 24px 12px 12px; border-left: 0; }
+  body[data-source] .grp::before { left: 12px; }
+  body[data-source] .grp.now { flex-basis: 100%; border-bottom: 1px solid var(--line); }
+  /* 換行後哪一組排在列首說不準，分隔線改畫在每一組的右邊與下面，超出面板的部分會被裁掉 */
+  body[data-source] .grp:not(.now) { box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
+  body[data-source="file"] .grp.transport { display: flex; }
+  #presets { max-height: min(50vh, 520px); }
+  body[data-source] #toast { bottom: calc(var(--deck-h, 0px) + 34px); }
 }
 
 </style>
@@ -1085,12 +1086,17 @@ body:not([data-mode="milkdrop"]) .preset .key:not(#presetMenu) { display: none; 
       </button>
     </div>
 
+    <div class="grp panel" data-label="面板（H）">
+      <div class="seg" role="group" aria-label="面板的顯示方式">
+        <button type="button" data-deck="pin" aria-pressed="false" title="面板固定在畫面上">固定</button>
+        <button type="button" data-deck="auto" aria-pressed="false" title="3.5 秒沒有動作就收起，移動滑鼠就回來">自動</button>
+        <button type="button" data-deck="hide" aria-pressed="false" title="收起面板，點一下畫面才回來">收起</button>
+      </div>
+    </div>
+
     <div class="grp tools" data-label="工具">
       <button class="key" id="swap" type="button" title="更換聲音來源">
         <svg viewBox="0 0 24 24"><path d="M4 7h12l-3-3 1.4-1.4L20 8l-5.6 5.4L13 12l3-3H4zM20 17H8l3 3-1.4 1.4L4 16l5.6-5.4L11 12l-3 3h12z"/></svg>
-      </button>
-      <button class="key" id="hide" type="button" title="隱藏面板，只留畫面（H）">
-        <svg viewBox="0 0 24 24"><path d="M6 7l6 6 6-6 1.4 1.4L12 15.8 4.6 8.4zM4 18h16v2H4z"/></svg>
       </button>
       <button class="key" id="full" type="button" title="全螢幕（F）">
         <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg>
@@ -1592,7 +1598,6 @@ function stopSource() {
   audio.stop = null;
   state.source = null;
   delete document.body.dataset.source;
-  setClean(false); // 沒有來源時要看得到來源選單與面板
   scope.reset();
   closeVolume();
   renderReadout();
@@ -2474,42 +2479,78 @@ function frame(now) {
   updateProgress();
 }
 
-// ── 閒置時收起面板 ──────────────────────────────────
-let idleTimer;
-function wake() {
+// ── 面板的顯示方式 ──────────────────────────────────
+// 三種：固定在畫面上（pin）、閒置 3.5 秒自動收起而滑鼠一動就回來（auto）、
+// 收著不放而要點一下畫面才回來（hide）。沒有聲音來源時面板一律顯示，才看得到來源選單。
+const DECK_MODES = ['pin', 'auto', 'hide'];
+const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') : 'auto', timer: 0 };
+const HIDE_AFTER = 3500;
+const deckHidden = () => document.body.classList.contains('idle');
+// 正在用面板或它的選單時不要收
+const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover');
+
+function showDeck() {
   document.body.classList.remove('idle');
-  clearTimeout(idleTimer);
-  if (!state.source) return;
-  idleTimer = setTimeout(() => {
-    if (!el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover')) return wake();
-    document.body.classList.add('idle');
-  }, 3500);
+  el.deck.inert = false;
 }
-['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((type) => addEventListener(type, wake, { passive: true }));
 
-// ── 純畫面 ──────────────────────────────────────────
-// 閒置幾秒面板本來就會自己收起來，但滑鼠一動又會出現。純畫面是把它收著不放：
-// 滑鼠怎麼動都不會跳出來，要按 H、Esc 或點一下畫面才回來。沒有聲音來源時進不去。
-const isClean = () => document.body.classList.contains('clean');
+function hideDeck() {
+  clearTimeout(deck.timer);
+  document.body.classList.add('idle');
+  el.deck.inert = true; // 收起來的按鈕不該還能用鍵盤選到
+}
 
-function setClean(on, announce = true) {
-  on = on && Boolean(state.source);
-  if (on === isClean()) return;
-  document.body.classList.toggle('clean', on);
-  el.deck.inert = on; // 收起來的按鈕不該還能用鍵盤選到
-  if (on) {
+function armHide() {
+  clearTimeout(deck.timer);
+  if (!state.source || deck.mode === 'pin') return;
+  deck.timer = setTimeout(() => (deckInUse() ? armHide() : hideDeck()), HIDE_AFTER);
+}
+
+// 把面板叫出來。之後會不會再收起來，看目前是哪一種顯示方式。
+function wake() {
+  showDeck();
+  showCursor();
+  armHide();
+}
+
+function renderDeckMode() {
+  document.querySelectorAll('[data-deck]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.deck === deck.mode)));
+}
+
+function setDeckMode(mode, announce = false) {
+  deck.mode = mode;
+  store.set('deck', mode);
+  renderDeckMode();
+  if (mode === 'hide' && state.source) {
     closePresets();
     closeVolume();
     document.activeElement?.blur();
-    if (announce) toast('面板已隱藏。按 H 或點一下畫面就會回來。', 3500);
-  } else {
-    wake();
+    hideDeck();
+    toast('面板已收起。點一下畫面就會回來。', 3500);
+    return;
   }
+  wake();
+  if (announce) toast(mode === 'pin' ? '面板：固定顯示' : mode === 'auto' ? '面板：閒置時自動收起' : '面板：收起（有聲音來源時生效）', 2200);
 }
-// 點畫面任何地方都能叫回面板；按下隱藏鍵的那一下不算
+
+// 滑鼠與鍵盤的動作只有在「自動」時會把面板叫回來；「收起」時要點一下畫面才算
+['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach((type) =>
+  addEventListener(type, () => deck.mode !== 'hide' && wake(), { passive: true }),
+);
 addEventListener('click', (e) => {
-  if (isClean() && !e.target.closest?.('#deck')) setClean(false);
+  // 按下「收起」的那一下發生在面板上，不算
+  if (deck.mode === 'hide' && deckHidden() && !e.target.closest?.('#deck')) wake();
 });
+
+// 滑鼠游標：有聲音來源時，停著不動幾秒就藏起來，一動就回來。跟面板的顯示方式無關。
+let cursorTimer;
+function showCursor() {
+  document.body.classList.remove('nocursor');
+  clearTimeout(cursorTimer);
+  if (!state.source) return;
+  cursorTimer = setTimeout(() => (deckInUse() ? showCursor() : document.body.classList.add('nocursor')), HIDE_AFTER);
+}
+['mousemove', 'mousedown'].forEach((type) => addEventListener(type, showCursor, { passive: true }));
 
 // ── 事件 ────────────────────────────────────────────
 document.querySelectorAll('[data-source]').forEach((button) =>
@@ -2553,7 +2594,7 @@ function toggleFullscreen() {
   else request.catch(() => toast('這個環境不允許全螢幕。', 3000));
 }
 $('#full').addEventListener('click', toggleFullscreen);
-$('#hide').addEventListener('click', () => setClean(true));
+document.querySelectorAll('[data-deck]').forEach((b) => b.addEventListener('click', () => setDeckMode(b.dataset.deck)));
 
 el.prev.addEventListener('click', () => playAt(tracks.at - 1));
 el.next.addEventListener('click', () => playAt(tracks.at + 1));
@@ -2595,8 +2636,8 @@ addEventListener('keydown', (e) => {
   const isFile = state.source?.kind === 'file';
   if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
   else if (key === 'f') toggleFullscreen();
-  else if (key === 'h') setClean(!isClean());
-  else if (key === 'escape' && isClean()) setClean(false);
+  else if (key === 'h') setDeckMode(DECK_MODES[(DECK_MODES.indexOf(deck.mode) + 1) % DECK_MODES.length], true);
+  else if (key === 'escape' && deck.mode === 'hide' && deckHidden()) wake();
   else if (key === 'l') toggleLock();
   else if (key === ' ' && isFile && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault(); // 焦點在按鈕上時，空白鍵本來就會按下那顆按鈕
@@ -2621,6 +2662,7 @@ setScope(md.scope);
 el.presetFav.disabled = md.failed;
 el.presetLock.setAttribute('aria-pressed', String(md.locked));
 renderCycle();
+renderDeckMode();
 el.presetMenu.disabled = md.failed;
 setMode(state.mode);
 markCurrentPreset();
