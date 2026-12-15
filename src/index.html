@@ -137,6 +137,7 @@
   </footer>
 
   <div id="outbar" role="group" aria-label="畫面輸出">
+    <button class="key sm txt" id="ratio" type="button" title="畫面比例：畫面、截圖、錄影與浮動小窗都用這個比例（A）" aria-expanded="false" aria-controls="ratioMenu">視窗</button>
     <button class="key sm" id="pip" type="button" title="浮動小窗：把畫面彈成永遠在最上層的小視窗（I）" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 5h18v14H3zm2 2v10h14V7z"/><path d="M12 11.5h6V16h-6z"/></svg>
     </button>
@@ -147,6 +148,7 @@
       <svg viewBox="0 0 24 24"><path class="dot" d="M12 6.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11z"/><path class="stop" d="M7.5 7.5h9v9h-9z"/></svg>
     </button>
     <span id="recTime" hidden>0:00</span>
+    <div id="ratioMenu" role="group" aria-label="畫面比例" hidden></div>
   </div>
 
   <div id="volPop" role="group" aria-label="音量" hidden>

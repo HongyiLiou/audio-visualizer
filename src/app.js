@@ -6,7 +6,10 @@ const $ = (sel) => document.querySelector(sel);
 const el = {
   gl: $('#gl'),
   c2d: $('#c2d'),
+  stage: $('#stage'),
   deck: $('#deck'),
+  ratio: $('#ratio'),
+  ratioMenu: $('#ratioMenu'),
   outbar: $('#outbar'),
   pip: $('#pip'),
   rec: $('#rec'),
@@ -62,7 +65,16 @@ const store = {
 };
 
 const MODES = ['milkdrop', 'bars', 'scope'];
+// 畫面比例。「視窗」是填滿整個視窗；其他是固定的輸出大小，畫面縮放後置中顯示。
+const ASPECTS = {
+  window: { label: '視窗', hint: '填滿視窗' },
+  '16:9': { label: '16:9', hint: '橫式 1920×1080', w: 1920, h: 1080 },
+  '9:16': { label: '9:16', hint: '直式 1080×1920', w: 1080, h: 1920 },
+  '1:1': { label: '1:1', hint: '方形 1080×1080', w: 1080, h: 1080 },
+  '4:3': { label: '4:3', hint: '1440×1080', w: 1440, h: 1080 },
+};
 const state = {
+  aspect: store.get('aspect') in ASPECTS ? store.get('aspect') : 'window',
   mode: MODES.includes(store.get('mode')) ? store.get('mode') : 'milkdrop',
   source: null, // { kind, label }
   palette: DEFAULT_PALETTE,
@@ -154,7 +166,7 @@ function setSource(kind, label, stop, detail = '') {
   state.source = { kind, label, detail };
   document.body.dataset.source = kind;
   renderReadout();
-  syncDeckHeight();
+  resize();
   syncAwake();
   wake();
 }
@@ -169,7 +181,7 @@ function stopSource() {
   scope.reset();
   closeVolume();
   renderReadout();
-  syncDeckHeight();
+  resize();
   syncAwake();
   wake();
 }
@@ -510,8 +522,13 @@ const bars = new Bars();
 const scope = new Scope();
 const view = { w: 0, h: 0 };
 
+// 目前套用的固定畫面大小；填滿視窗時是 null。還沒選來源時一律填滿，來源選單才不會被框住。
+const frameSpec = () => (state.source && ASPECTS[state.aspect].w ? ASPECTS[state.aspect] : null);
+
 // MilkDrop 的運算量跟解析度成正比，長邊最多算到 1920，再由 CSS 拉滿。
 function milkdropSize() {
+  const spec = frameSpec();
+  if (spec) return [spec.w, spec.h];
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const scale = Math.min(1, 1920 / (Math.max(view.w, view.h) * dpr));
   return [Math.max(2, Math.round(view.w * dpr * scale)), Math.max(2, Math.round(view.h * dpr * scale))];
@@ -523,12 +540,32 @@ function syncDeckHeight() {
 }
 
 function resize() {
-  view.w = innerWidth;
-  view.h = innerHeight;
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  el.c2d.width = Math.round(view.w * dpr);
-  el.c2d.height = Math.round(view.h * dpr);
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const spec = frameSpec();
+  if (spec) {
+    // 固定比例：畫布就是輸出的大小，舞台縮到視窗放得下並置中，所見即所得
+    const fit = Math.min(innerWidth / spec.w, innerHeight / spec.h);
+    view.w = Math.max(2, Math.round(spec.w * fit));
+    view.h = Math.max(2, Math.round(spec.h * fit));
+    el.c2d.width = spec.w;
+    el.c2d.height = spec.h;
+    Object.assign(el.stage.style, {
+      inset: 'auto',
+      left: `${Math.round((innerWidth - view.w) / 2)}px`,
+      top: `${Math.round((innerHeight - view.h) / 2)}px`,
+      width: `${view.w}px`,
+      height: `${view.h}px`,
+    });
+  } else {
+    view.w = innerWidth;
+    view.h = innerHeight;
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    el.c2d.width = Math.round(view.w * dpr);
+    el.c2d.height = Math.round(view.h * dpr);
+    el.stage.removeAttribute('style');
+  }
+  document.body.classList.toggle('framed', Boolean(spec));
+  // 頻譜與波形用畫面上的大小當座標來畫，再整張放大到畫布的實際像素
+  g.setTransform(el.c2d.width / view.w, 0, 0, el.c2d.height / view.h, 0, 0);
   scope.reset();
   syncDeckHeight();
   if (md.viz) {
@@ -1265,6 +1302,50 @@ addEventListener('beforeunload', (e) => {
   if (rec.recorder) e.preventDefault();
 });
 
+// ── 畫面比例 ────────────────────────────────────────
+for (const [key, { label, hint }] of Object.entries(ASPECTS)) {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.dataset.aspect = key;
+  item.append(label, Object.assign(document.createElement('span'), { textContent: hint }));
+  el.ratioMenu.append(item);
+}
+
+function renderAspect() {
+  el.ratio.textContent = ASPECTS[state.aspect].label;
+  el.ratioMenu.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.aspect === state.aspect)));
+}
+
+function setAspect(key, announce = false) {
+  if (key === state.aspect) return;
+  // 錄影途中換比例，影片會被裁掉一部分
+  if (rec.recorder) return toast('錄影中不能改畫面比例，請先停止錄影。', 3500);
+  state.aspect = key;
+  store.set('aspect', key);
+  renderAspect();
+  resize();
+  if (announce) toast(`畫面比例：${ASPECTS[key].label}（${ASPECTS[key].hint}）`, 2200);
+}
+
+function openRatio() {
+  el.ratioMenu.hidden = false;
+  el.ratio.setAttribute('aria-expanded', 'true');
+}
+function closeRatio() {
+  el.ratioMenu.hidden = true;
+  el.ratio.setAttribute('aria-expanded', 'false');
+}
+el.ratio.addEventListener('click', () => (el.ratioMenu.hidden ? openRatio() : closeRatio()));
+el.ratioMenu.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-aspect]');
+  if (!item) return;
+  setAspect(item.dataset.aspect);
+  closeRatio();
+});
+addEventListener('mousedown', (e) => {
+  if (!el.ratioMenu.hidden && !el.ratioMenu.contains(e.target) && !el.ratio.contains(e.target)) closeRatio();
+});
+
 // ── 面板的顯示方式 ──────────────────────────────────
 // 三種：固定在畫面上（pin）、閒置 3.5 秒自動收起而滑鼠一動就回來（auto）、
 // 收著不放而要點一下畫面才回來（hide）。沒有聲音來源時面板一律顯示，才看得到來源選單。
@@ -1273,7 +1354,7 @@ const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') 
 const HIDE_AFTER = 3500;
 const deckHidden = () => document.body.classList.contains('idle');
 // 正在用面板或它的選單時不要收
-const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
+const deckInUse = () => !el.presets.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
 
 function showDeck() {
   document.body.classList.remove('idle');
@@ -1310,6 +1391,7 @@ function setDeckMode(mode, announce = false) {
   if (mode === 'hide' && state.source) {
     closePresets();
     closeVolume();
+    closeRatio();
     document.activeElement?.blur();
     hideDeck();
     toast('面板已收起。點一下畫面就會回來。', 3500);
@@ -1423,7 +1505,10 @@ addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return; // 在搜尋框打字或拖音量時不觸發快捷鍵
   const key = e.key.toLowerCase();
   const isFile = state.source?.kind === 'file';
-  if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
+  if (key === 'escape' && !el.ratioMenu.hidden) {
+    closeRatio();
+    el.ratio.focus();
+  } else if (key === '1' || key === '2' || key === '3') setMode(MODES[Number(key) - 1]);
   else if (key === 'f') toggleFullscreen();
   else if (key === 'h') setDeckMode(DECK_MODES[(DECK_MODES.indexOf(deck.mode) + 1) % DECK_MODES.length], true);
   else if (key === 'escape' && deck.mode === 'hide' && deckHidden()) wake();
@@ -1431,6 +1516,10 @@ addEventListener('keydown', (e) => {
   else if (key === 'i') togglePip();
   else if (key === 'c') takeShot();
   else if (key === 'r') toggleRec();
+  else if (key === 'a' && state.source) {
+    const keys = Object.keys(ASPECTS);
+    setAspect(keys[(keys.indexOf(state.aspect) + 1) % keys.length], true);
+  }
   else if (key === ' ' && isFile && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault(); // 焦點在按鈕上時，空白鍵本來就會按下那顆按鈕
     togglePlay();
@@ -1455,6 +1544,7 @@ el.presetFav.disabled = md.failed;
 el.presetLock.setAttribute('aria-pressed', String(md.locked));
 renderCycle();
 renderDeckMode();
+renderAspect();
 el.presetMenu.disabled = md.failed;
 setMode(state.mode);
 markCurrentPreset();
