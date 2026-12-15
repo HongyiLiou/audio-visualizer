@@ -39,6 +39,30 @@ function drawBlur(target, source, sw, sh) {
   g.filter = 'none';
 }
 
+// 會動的圖片（GIF、動態 WebP、APNG、動態 AVIF）。一般的圖片解碼只給第一格，
+// 要一格一格播得靠 ImageDecoder；瀏覽器沒有它，或這張圖其實不會動，就回傳 null，照靜態圖片處理。
+const ANIMATED = { gif: 'image/gif', webp: 'image/webp', png: 'image/png', apng: 'image/apng', avif: 'image/avif' };
+async function openAnimation(file) {
+  if (typeof ImageDecoder === 'undefined') return null;
+  const ext = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
+  const type = Object.values(ANIMATED).includes(file.type) ? file.type : ANIMATED[ext];
+  if (!type) return null;
+  let decoder = null;
+  try {
+    if (!(await ImageDecoder.isTypeSupported(type))) return null;
+    decoder = new ImageDecoder({ data: await file.arrayBuffer(), type });
+    await decoder.tracks.ready;
+    await decoder.completed; // 整個檔案讀完，總格數才是準的
+    const track = decoder.tracks.selectedTrack;
+    if (track?.animated && track.frameCount > 1) return { decoder, count: track.frameCount, index: 0, due: 0, busy: false, dead: false };
+  } catch {}
+  decoder?.close();
+  return null;
+}
+
+// 每一格要停多久（秒）。檔案裡寫 0 或極短的，照瀏覽器的慣例當成 0.1 秒。
+const frameTime = (frame) => (frame.duration > 11000 ? frame.duration / 1e6 : 0.1);
+
 export class Reel {
   constructor() {
     this.items = []; // { file, kind: 'image' | 'video', name }
@@ -151,13 +175,18 @@ export class Reel {
     this.next = slot;
     try {
       if (item.kind === 'image') {
-        const bitmap = await createImageBitmap(item.file);
-        const scale = Math.min(1, IMAGE_MAX / Math.max(bitmap.width, bitmap.height));
-        slot.w = Math.round(bitmap.width * scale);
-        slot.h = Math.round(bitmap.height * scale);
+        slot.anim = await openAnimation(item.file);
+        // 動態圖片先解出第一格；之後的格子在播放時才一格一格解
+        const first = slot.anim ? (await slot.anim.decoder.decode({ frameIndex: 0 })).image : await createImageBitmap(item.file);
+        const fw = first.displayWidth ?? first.width;
+        const fh = first.displayHeight ?? first.height;
+        const scale = Math.min(1, IMAGE_MAX / Math.max(fw, fh));
+        slot.w = Math.round(fw * scale);
+        slot.h = Math.round(fh * scale);
         slot.media = makeCanvas(slot.w, slot.h);
-        slot.media.getContext('2d').drawImage(bitmap, 0, 0, slot.w, slot.h);
-        bitmap.close();
+        slot.media.getContext('2d').drawImage(first, 0, 0, slot.w, slot.h);
+        if (slot.anim) slot.anim.due = frameTime(first);
+        first.close();
       } else {
         const video = document.createElement('video');
         video.muted = true; // 聲音由音源負責，影片只出畫面
@@ -221,9 +250,43 @@ export class Reel {
     }
   }
 
+  // 動態圖片：時間到了就解下一格畫進這個影像的畫布。解碼要一點時間，所以一次只解一格。
+  animate(slot, dt) {
+    const anim = slot.anim;
+    if (!anim || anim.dead || !slot.ready) return;
+    anim.due -= dt;
+    if (anim.due > 0 || anim.busy) return;
+    anim.busy = true;
+    const index = (anim.index + 1) % anim.count;
+    anim.decoder.decode({ frameIndex: index }).then(
+      ({ image }) => {
+        // 等解碼的期間這個影像可能已經被換掉、釋放了
+        if (slot.anim === anim && slot.media.width) {
+          const g = slot.media.getContext('2d');
+          g.clearRect(0, 0, slot.w, slot.h); // 有透明底的圖，舊的一格要先擦掉
+          g.drawImage(image, 0, 0, slot.w, slot.h);
+          anim.index = index;
+          // 畫面更新得比圖片慢時別讓欠的時間越積越多
+          anim.due = Math.max(anim.due + frameTime(image), -0.05);
+        }
+        image.close();
+        anim.busy = false;
+      },
+      () => {
+        anim.dead = true; // 後面的格子壞了：停在最後一格好的
+      },
+    );
+  }
+
   dispose(slot) {
     if (!slot) return;
     slot.ready = false;
+    if (slot.anim) {
+      try {
+        slot.anim.decoder.close();
+      } catch {}
+      slot.anim = null;
+    }
     if (slot.kind === 'video' && slot.media) {
       slot.media.pause();
       slot.media.removeAttribute('src');
@@ -253,6 +316,8 @@ export class Reel {
       this.pulse = 1;
       if (this.opts.react === 2 && Math.random() < 0.3) this.glitch = 0.11;
     }
+
+    for (const slot of [this.cur, this.old]) if (slot?.anim) this.animate(slot, dt);
 
     if (this.trans) {
       this.trans.t += dt;
@@ -381,8 +446,8 @@ export class Reel {
 
   drawBack(g, w, h, slot, alpha, dt) {
     if (alpha <= 0.004 || !slot.ready) return;
-    // 影片的底圖要跟著畫面更新；每三格更新一次就夠了
-    if (slot.kind === 'video' && slot.frame++ % 3 === 0) drawBlur(slot.blur, slot.media, slot.w, slot.h);
+    // 影片和動態圖片的底圖要跟著畫面更新；每三格更新一次就夠了
+    if ((slot.kind === 'video' || slot.anim) && slot.frame++ % 3 === 0) drawBlur(slot.blur, slot.media, slot.w, slot.h);
     slot.drift += dt * 0.12;
     const fit = Math.max(w / slot.blur.width, h / slot.blur.height) * (1.14 + this.bass * 0.06);
     const bw = slot.blur.width * fit;
