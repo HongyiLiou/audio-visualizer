@@ -470,6 +470,7 @@ body[data-mode="scope"] .preset .nav { display: none; }
 
 /* ── 特效清單 ─────────────────────────────────────── */
 #presets,
+#queuePanel,
 #reelPanel {
   position: fixed;
   right: 18px;
@@ -487,8 +488,10 @@ body[data-mode="scope"] .preset .nav { display: none; }
   animation: rise 0.3s both;
 }
 #presets[hidden],
+#queuePanel[hidden],
 #reelPanel[hidden] { display: none; }
 #presets header,
+#queuePanel header,
 #reelPanel header {
   display: flex;
   align-items: center;
@@ -663,12 +666,62 @@ body[data-mode="scope"] .preset .nav { display: none; }
   .cycle .lbl { flex-basis: 100%; }
 }
 #presets footer,
+#queuePanel footer,
 #reelPanel footer {
   padding: 9px 14px;
   border-top: 1px solid var(--line);
   font-size: 12px;
   color: var(--dim);
 }
+
+/* ── 播放清單 ─────────────────────────────────────── */
+/* 播放控制在面板左邊，所以清單也開在左邊 */
+#queuePanel { right: auto; left: 18px; }
+#queuePanel header .ttl { margin-right: auto; font-size: 12px; font-weight: 600; letter-spacing: 0.14em; color: var(--dim); }
+#queueCount { font-family: var(--display); font-weight: 900; font-size: 15px; color: var(--amber); white-space: nowrap; }
+#queueList {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+}
+#queueList button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px 8px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 2px;
+}
+#queueList .no { flex: none; min-width: 2.4em; font-size: 11px; letter-spacing: 0.08em; color: var(--dim); font-variant-numeric: tabular-nums; }
+#queueList .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#queueList .st { flex: none; font-size: 11px; letter-spacing: 0.08em; color: var(--dim); }
+#queueList button:hover,
+#queueList button:focus-visible {
+  background: color-mix(in srgb, var(--glow) 11%, transparent);
+  outline: none;
+}
+#queueList button[aria-current="true"] {
+  color: var(--glow);
+  border-left-color: var(--glow);
+  background: color-mix(in srgb, var(--glow) 8%, transparent);
+}
+#queueList button[aria-current="true"] .st { color: var(--glow); }
+/* 瀏覽器播不了的檔案：留在清單裡，但標出來 */
+#queueList li[data-failed] .nm { color: var(--dim); }
+#queueList li[data-failed] .st { color: var(--amber); }
+#queuePanel .adders { border-top: 1px solid var(--line); }
 
 /* ── 影像設定 ─────────────────────────────────────── */
 #reelPanel { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
@@ -1010,6 +1063,6 @@ body[data-mode="scope"] .preset .nav { display: none; }
   /* 換行後哪一組排在列首說不準，分隔線改畫在每一組的右邊與下面，超出面板的部分會被裁掉 */
   body[data-source] .grp:not(.now) { box-shadow: 1px 0 0 var(--line), 0 1px 0 var(--line); }
   body[data-source="file"] .grp.transport { display: flex; }
-  #presets, #reelPanel { max-height: min(50vh, 520px); }
+  #presets, #queuePanel, #reelPanel { max-height: min(50vh, 520px); }
   body[data-source] #toast { bottom: calc(var(--deck-h, 0px) + 34px); }
 }

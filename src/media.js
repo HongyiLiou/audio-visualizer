@@ -5,7 +5,8 @@
 
 const IMAGE_NAME = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
 const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i;
-const AUDIO_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba)$/i;
+// 後面幾種瀏覽器多半播不了，但還是要認得：這樣才會說明原因，而不是只說「放不進來」
+const AUDIO_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|wma|aiff?|ape|amr|ac3|mka)$/i;
 // 有些檔案系統不回報類型，所以副檔名也要認
 export const isImageFile = (file) => /^image\//.test(file.type) || IMAGE_NAME.test(file.name);
 export const isVideoFile = (file) => /^video\//.test(file.type) || (!/^(audio|image)\//.test(file.type) && VIDEO_NAME.test(file.name));

@@ -89,6 +89,9 @@
       <button class="key" id="next" type="button" title="下一首" disabled>
         <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7L4 19z"/></svg>
       </button>
+      <button class="key" id="queue" type="button" title="播放清單（Q）" aria-expanded="false" aria-controls="queuePanel" disabled>
+        <svg viewBox="0 0 24 24"><path d="M4 6h11v2H4zM4 11h11v2H4zM4 16h7v2H4zM14 13.5l7 3.75-7 3.75z"/></svg>
+      </button>
       <button class="key" id="vol" type="button" title="音量（↑ ↓ 或滾輪）" aria-expanded="false" aria-controls="volPop" data-level="high" disabled>
         <svg viewBox="0 0 24 24">
           <path d="M4 9v6h4l5 4V5L8 9z"/>
@@ -189,6 +192,18 @@
       <button type="button" class="beat" id="presetBeat" aria-pressed="false" title="時間到了之後，等下一個重拍才切換"><i aria-hidden="true"></i>跟著重拍</button>
     </div>
     <footer id="presetHint"></footer>
+  </aside>
+
+  <aside id="queuePanel" aria-label="播放清單" hidden>
+    <header>
+      <span class="ttl">播放清單</span>
+      <span id="queueCount"></span>
+    </header>
+    <ul id="queueList"></ul>
+    <div class="adders">
+      <button type="button" id="queueAdd">加入檔案</button>
+    </div>
+    <footer>點一下就從那個檔案開始播，播完會接著播下一個。</footer>
   </aside>
 
   <aside id="reelPanel" aria-label="影像設定" hidden>

@@ -39,6 +39,10 @@ const el = {
   toggle: $('#toggle'),
   toggleIcon: $('#toggleIcon'),
   next: $('#next'),
+  queue: $('#queue'),
+  queuePanel: $('#queuePanel'),
+  queueList: $('#queueList'),
+  queueCount: $('#queueCount'),
   vol: $('#vol'),
   volPop: $('#volPop'),
   volRange: $('#volRange'),
@@ -342,9 +346,14 @@ async function useMic() {
 // ── 音檔與影片檔 ────────────────────────────────────
 // 一次選多個檔案就依序播放，播完回到第一首；只有一個檔案就單曲循環。
 // 影片檔交給同一個 <audio> 播放：瀏覽器只會播出裡面的聲音，畫面不會顯示。
-const tracks = { list: [], at: 0, url: null, failures: 0, silentCheck: 0 };
-// 有些檔案（尤其是 .mkv）系統不會回報類型，所以副檔名也要認
-const MEDIA_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|mp4|m4v|mov|webm|mkv|ogv)$/i;
+// failed 記下瀏覽器播不了的檔案，播放清單會標出來；adding 表示選檔視窗是從清單的「加入檔案」開的
+const tracks = { list: [], at: 0, url: null, failures: 0, silentCheck: 0, failed: new Set(), adding: false };
+// 有些檔案（尤其是 .mkv）系統不會回報類型，所以副檔名也要認。
+// 最後那幾種瀏覽器多半播不了，但要認得才能說明原因，而不是只說「這不是音檔」
+const MEDIA_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|mp4|m4v|mov|webm|mkv|ogv|wma|aiff?|ape|amr|ac3|mka|avi|wmv|flv|3gp)$/i;
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+// 檔案播不了時的下一步：瀏覽器不支援的格式，交給別的播放器播，這一頁改聽系統的聲音
+const CANT_PLAY_TIP = '可以改用別的播放器播放，再選「擷取系統或分頁音訊」，畫面一樣會跟著動。';
 const isMedia = (file) => /^(audio|video)\//.test(file.type) || MEDIA_NAME.test(file.name);
 const trackName = (file) => file.name.replace(/\.[^.]+$/, '');
 
@@ -363,9 +372,10 @@ function useFiles(files) {
     audio.fileNode.connect(audio.out).connect(audio.ctx.destination); // 音檔要自己播出聲音
   }
   audio.fileNode.connect(audio.tap);
-  picked.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  picked.sort(byName);
   tracks.list = picked;
   tracks.failures = 0;
+  tracks.failed.clear();
   setSource('file', trackName(picked[0]), () => {
     el.player.pause();
     el.player.removeAttribute('src');
@@ -373,9 +383,28 @@ function useFiles(files) {
     if (tracks.url) URL.revokeObjectURL(tracks.url);
     tracks.url = null;
     tracks.list = [];
+    tracks.failed.clear();
     audio.fileNode.disconnect(audio.tap);
+    closeQueue();
+    renderQueue();
   });
+  renderQueue();
   playAt(0);
+}
+
+// 從播放清單再加入檔案：接在清單後面，正在播的不受影響
+function addTracks(files) {
+  const picked = [...(files ?? [])].filter(isMedia);
+  if (!picked.length) {
+    if (files?.length) toast('這不是音檔或影片檔。');
+    return;
+  }
+  if (state.source?.kind !== 'file') return useFiles(picked);
+  tracks.list.push(...picked.sort(byName));
+  el.player.loop = false; // 只有一首時是單曲循環，現在有下一首了
+  renderQueue();
+  renderReadout();
+  toast(`加入了 ${picked.length} 個檔案，清單共 ${tracks.list.length} 個。`, 3000);
 }
 
 function playAt(index) {
@@ -388,6 +417,8 @@ function playAt(index) {
   el.player.loop = count === 1;
   state.source.label = trackName(tracks.list[tracks.at]);
   renderReadout();
+  // 自動換到下一首時，開著的清單跟著捲到正在播的那一個
+  if (!el.queuePanel.hidden) el.queueList.children[tracks.at]?.scrollIntoView({ block: 'nearest' });
   play();
 }
 
@@ -405,6 +436,7 @@ const togglePlay = () => (el.player.paused ? play() : el.player.pause());
 
 el.player.addEventListener('playing', () => {
   tracks.failures = 0;
+  tracks.failed.delete(tracks.list[tracks.at]);
   // 影片檔可能沒有聲音軌，或聲音是瀏覽器不會解的格式：這時不會報錯，只是一片安靜。
   // 播了一小段還是沒有解出任何聲音資料，就說明原因（只有 Chromium 系的瀏覽器查得到）。
   clearTimeout(tracks.silentCheck);
@@ -413,7 +445,7 @@ el.player.addEventListener('playing', () => {
     const p = el.player;
     if (p.currentSrc !== src || p.paused || p.currentTime < 1) return;
     if (p.webkitAudioDecodedByteCount === 0) {
-      toast(`「${state.source?.label ?? '這個檔案'}」裡沒有可以播放的聲音，可能是沒有聲音軌，或聲音的格式瀏覽器不支援。`, 9000);
+      toast(`「${state.source?.label ?? '這個檔案'}」裡沒有可以播放的聲音，可能是沒有聲音軌，或聲音的格式瀏覽器不支援。${CANT_PLAY_TIP}`, 12000);
     }
   }, 2500);
 });
@@ -423,13 +455,15 @@ el.player.addEventListener('ended', () => playAt(tracks.at + 1)); // 單曲循�
 el.player.addEventListener('error', () => {
   if (state.source?.kind !== 'file' || !el.player.getAttribute('src')) return;
   const name = state.source.label;
+  tracks.failed.add(tracks.list[tracks.at]);
   // 清單裡還有別的檔案就跳過這一個；全部都不能播就停下來
   if (++tracks.failures < tracks.list.length) {
-    toast(`「${name}」無法播放，已跳過。`);
+    toast(`「${name}」無法播放，已跳過。瀏覽器可能不支援這種格式。`, 6000);
     playAt(tracks.at + 1);
   } else {
+    const several = tracks.failures > 1;
     stopSource();
-    toast(tracks.failures > 1 ? '選的檔案都無法播放，可能是瀏覽器不支援的格式。' : `「${name}」無法播放，可能是瀏覽器不支援的格式。`, 7000);
+    toast(`${several ? '選的檔案都無法播放' : `「${name}」無法播放`}，可能是瀏覽器不支援的格式。${CANT_PLAY_TIP}`, 12000);
   }
 });
 
@@ -921,6 +955,7 @@ function markCurrentPreset() {
 function openPresets() {
   if (md.failed || !presetItems.length) return;
   closeVolume();
+  closeQueue();
   el.presets.hidden = false;
   el.presetMenu.setAttribute('aria-expanded', 'true');
   presetItems[md.idx]?.button.scrollIntoView({ block: 'center' });
@@ -970,6 +1005,7 @@ function renderReel() {
 
 function openReel() {
   closeVolume();
+  closeQueue();
   closeRatio();
   el.reelPanel.hidden = false;
   el.presetMenu.setAttribute('aria-expanded', 'true');
@@ -1131,6 +1167,8 @@ function renderReadout() {
   el.vol.disabled = !isFile;
   el.prev.disabled = !several;
   el.next.disabled = !several;
+  el.queue.disabled = !isFile;
+  markQueue();
   el.seek.hidden = !isFile;
   el.toggleIcon.setAttribute('d', isFile && !el.player.paused ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
   setTitle(state.source ? state.source.label : 'NO SIGNAL');
@@ -1157,6 +1195,82 @@ function updateProgress() {
   el.progress.style.width = `${(ratio * 100).toFixed(2)}%`;
 }
 
+// ── 播放清單 ────────────────────────────────────────
+// 清單有變（選檔、加入）才重排；只是換了一首或播放狀態變了，只更新標記。
+function renderQueue() {
+  el.queueList.replaceChildren(
+    ...tracks.list.map((file, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = file.name;
+      for (const [className, textContent] of [['no', String(i + 1).padStart(2, '0')], ['nm', trackName(file)], ['st', '']]) {
+        button.append(Object.assign(document.createElement('span'), { className, textContent }));
+      }
+      button.addEventListener('click', () => playAt(i));
+      const li = document.createElement('li');
+      li.append(button);
+      return li;
+    }),
+  );
+  markQueue();
+}
+
+function markQueue() {
+  const count = tracks.list.length;
+  el.queueCount.textContent = count ? `${tracks.at + 1} / ${count}` : '';
+  [...el.queueList.children].forEach((li, i) => {
+    const button = li.firstChild;
+    const current = i === tracks.at;
+    const failed = tracks.failed.has(tracks.list[i]);
+    if (current) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+    li.toggleAttribute('data-failed', failed);
+    button.lastChild.textContent = failed ? '無法播放' : current ? (el.player.paused ? '已暫停' : '播放中') : '';
+  });
+}
+
+function openQueue() {
+  if (state.source?.kind !== 'file') return;
+  closeVolume();
+  closePresets();
+  closeReel();
+  el.queuePanel.hidden = false;
+  el.queue.setAttribute('aria-expanded', 'true');
+  const current = el.queueList.children[tracks.at]?.firstChild;
+  current?.scrollIntoView({ block: 'center' });
+  current?.focus({ preventScroll: true });
+  wake();
+}
+
+function closeQueue() {
+  if (el.queuePanel.hidden) return;
+  el.queuePanel.hidden = true;
+  el.queue.setAttribute('aria-expanded', 'false');
+  wake();
+}
+
+const toggleQueue = () => (el.queuePanel.hidden ? openQueue() : closeQueue());
+el.queue.addEventListener('click', toggleQueue);
+$('#queueAdd').addEventListener('click', () => {
+  tracks.adding = true;
+  el.file.click();
+});
+// 清單裡用上下鍵在檔案之間移動
+el.queueList.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = [...el.queueList.querySelectorAll('button')];
+  const at = items.indexOf(document.activeElement);
+  if (at < 0) return;
+  e.preventDefault();
+  e.stopPropagation(); // 不然外層會把上下鍵當成調音量
+  items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+});
+addEventListener('mousedown', (e) => {
+  if (el.queuePanel.hidden) return;
+  if (el.queuePanel.contains(e.target) || el.queue.contains(e.target)) return;
+  closeQueue();
+});
+
 // ── 音量 ────────────────────────────────────────────
 // 只調這一頁播出的音量，不影響特效。
 const savedVolume = Number(store.get('volume') ?? 80);
@@ -1173,6 +1287,7 @@ function setVolume(percent, save = true) {
 
 function openVolume() {
   closePresets();
+  closeQueue();
   el.volPop.hidden = false;
   el.vol.setAttribute('aria-expanded', 'true');
   const button = el.vol.getBoundingClientRect();
@@ -1728,7 +1843,7 @@ const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') 
 const HIDE_AFTER = 3500;
 const deckHidden = () => document.body.classList.contains('idle');
 // 正在用面板或它的選單時不要收
-const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || !el.hudMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
+const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.queuePanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || !el.hudMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
 
 function showDeck() {
   document.body.classList.remove('idle');
@@ -1807,14 +1922,18 @@ document.querySelectorAll('[data-source]').forEach((button) =>
       useMic();
     } else {
       ensureAudio(); // 趁還在點擊的當下建立，選完檔案才播得出聲音
+      tracks.adding = false;
       el.file.click();
     }
   }),
 );
 el.file.addEventListener('change', () => {
-  useFiles(el.file.files);
+  // 從播放清單的「加入檔案」開的就接在後面，否則換掉整份清單
+  (tracks.adding ? addTracks : useFiles)(el.file.files);
+  tracks.adding = false;
   el.file.value = '';
 });
+el.file.addEventListener('cancel', () => (tracks.adding = false));
 // 拖曳檔案：音檔一律當音源，照片一律當畫面；影片兩者都可以，所以拖曳途中顯示兩個落點讓人選。
 // 拖曳途中讀得到檔案的類型但讀不到檔名，類型不明的（例如 .mkv）當成影片看待。
 const drag = { timer: 0 };
@@ -1929,6 +2048,9 @@ addEventListener('keydown', (e) => {
   } else if (key === 'escape' && !el.ratioMenu.hidden) {
     closeRatio();
     el.ratio.focus();
+  } else if (key === 'escape' && !el.queuePanel.hidden) {
+    closeQueue();
+    el.queue.focus();
   } else if (key === 'escape' && !el.reelPanel.hidden) {
     closeReel();
     el.presetMenu.focus();
@@ -1941,6 +2063,7 @@ addEventListener('keydown', (e) => {
   else if (key === 'c') takeShot();
   else if (key === 't' && state.source) setHud('time', !hud.opts.time, true);
   else if (key === 'r') toggleRec();
+  else if (key === 'q' && isFile) toggleQueue();
   else if (key === 'a' && state.source) {
     const keys = Object.keys(ASPECTS);
     setAspect(keys[(keys.indexOf(state.aspect) + 1) % keys.length], true);
