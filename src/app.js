@@ -347,7 +347,14 @@ async function useMic() {
 // 一次選多個檔案就依序播放，播完回到第一首；只有一個檔案就單曲循環。
 // 影片檔交給同一個 <audio> 播放：瀏覽器只會播出裡面的聲音，畫面不會顯示。
 // failed 記下瀏覽器播不了的檔案，播放清單會標出來；adding 表示選檔視窗是從清單的「加入檔案」開的
-const tracks = { list: [], at: 0, url: null, failures: 0, silentCheck: 0, failed: new Set(), adding: false };
+// repeat 是循環方式；played 與 trail 給隨機播放用：播過哪些（一輪內不重複）、一路播過來的順序（上一首要能回去）
+const REPEATS = ['all', 'one', 'shuffle', 'off'];
+const tracks = {
+  list: [], at: 0, url: null, failures: 0, silentCheck: 0, failed: new Set(), adding: false,
+  repeat: REPEATS.includes(store.get('repeat')) ? store.get('repeat') : 'all',
+  played: new Set(),
+  trail: [],
+};
 // 有些檔案（尤其是 .mkv）系統不會回報類型，所以副檔名也要認。
 // 最後那幾種瀏覽器多半播不了，但要認得才能說明原因，而不是只說「這不是音檔」
 const MEDIA_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|mp4|m4v|mov|webm|mkv|ogv|wma|aiff?|ape|amr|ac3|mka|avi|wmv|flv|3gp)$/i;
@@ -376,6 +383,8 @@ function useFiles(files) {
   tracks.list = picked;
   tracks.failures = 0;
   tracks.failed.clear();
+  tracks.played.clear();
+  tracks.trail = [];
   setSource('file', trackName(picked[0]), () => {
     el.player.pause();
     el.player.removeAttribute('src');
@@ -384,6 +393,8 @@ function useFiles(files) {
     tracks.url = null;
     tracks.list = [];
     tracks.failed.clear();
+    tracks.played.clear();
+    tracks.trail = [];
     audio.fileNode.disconnect(audio.tap);
     closeQueue();
     renderQueue();
@@ -401,25 +412,73 @@ function addTracks(files) {
   }
   if (state.source?.kind !== 'file') return useFiles(picked);
   tracks.list.push(...picked.sort(byName));
-  el.player.loop = false; // 只有一首時是單曲循環，現在有下一首了
+  syncLoop(); // 原本只有一首時是單曲循環，現在有下一首了
   renderQueue();
   renderReadout();
   toast(`加入了 ${picked.length} 個檔案，清單共 ${tracks.list.length} 個。`, 3000);
 }
 
-function playAt(index) {
+// 單曲循環交給瀏覽器自己重播。清單只有一個檔案時也一樣，除非選的是播完停止。
+function syncLoop() {
+  el.player.loop = tracks.repeat === 'one' || (tracks.list.length === 1 && tracks.repeat !== 'off');
+}
+
+// 隨機播放的下一個：先挑這一輪還沒播過的，都播過了就重新開始一輪；播不了的檔案排到最後才考慮
+function shuffleNext() {
+  const others = tracks.list.map((_, i) => i).filter((i) => i !== tracks.at);
+  let rest = others.filter((i) => !tracks.played.has(tracks.list[i]));
+  if (!rest.length) {
+    tracks.played.clear();
+    rest = others;
+  }
+  const playable = rest.filter((i) => !tracks.failed.has(tracks.list[i]));
+  const from = playable.length ? playable : rest;
+  return from.length ? from[Math.floor(Math.random() * from.length)] : tracks.at;
+}
+
+// 上一首／下一首。隨機播放時「下一首」是隨機挑的，「上一首」則照剛才播過的順序往回走。
+function skip(delta) {
+  if (tracks.repeat !== 'shuffle' || tracks.list.length < 2) return playAt(tracks.at + delta);
+  if (delta < 0) return playAt(tracks.trail.pop() ?? tracks.at - 1);
+  jumpTo(shuffleNext());
+}
+
+// 跳到指定的檔案，並記下是從哪一個過來的
+function jumpTo(index) {
+  tracks.trail.push(tracks.at);
+  if (tracks.trail.length > 500) tracks.trail.shift();
+  playAt(index);
+}
+
+// 一個檔案播完（或播不了）之後接哪一個
+function autoNext() {
+  if (tracks.repeat === 'off' && tracks.at >= tracks.list.length - 1) {
+    // 整份清單播完：回到第一個能播的檔案，停著等
+    playAt(Math.max(0, tracks.list.findIndex((file) => !tracks.failed.has(file))), false);
+  } else skip(1);
+}
+
+function setRepeat(mode) {
+  tracks.repeat = mode;
+  store.set('repeat', mode);
+  syncLoop();
+  renderRepeat();
+}
+
+function playAt(index, autoplay = true) {
   const count = tracks.list.length;
   if (!count) return;
   tracks.at = ((index % count) + count) % count;
+  tracks.played.add(tracks.list[tracks.at]);
   if (tracks.url) URL.revokeObjectURL(tracks.url);
   tracks.url = URL.createObjectURL(tracks.list[tracks.at]);
   el.player.src = tracks.url;
-  el.player.loop = count === 1;
+  syncLoop();
   state.source.label = trackName(tracks.list[tracks.at]);
   renderReadout();
   // 自動換到下一首時，開著的清單跟著捲到正在播的那一個
   if (!el.queuePanel.hidden) el.queueList.children[tracks.at]?.scrollIntoView({ block: 'nearest' });
-  play();
+  if (autoplay) play();
 }
 
 async function play() {
@@ -451,7 +510,7 @@ el.player.addEventListener('playing', () => {
 });
 ['play', 'pause', 'playing'].forEach((type) => el.player.addEventListener(type, renderReadout));
 ['play', 'pause'].forEach((type) => el.player.addEventListener(type, syncAwake));
-el.player.addEventListener('ended', () => playAt(tracks.at + 1)); // 單曲循環時不會觸發
+el.player.addEventListener('ended', autoNext); // 單曲循環時不會觸發
 el.player.addEventListener('error', () => {
   if (state.source?.kind !== 'file' || !el.player.getAttribute('src')) return;
   const name = state.source.label;
@@ -459,7 +518,7 @@ el.player.addEventListener('error', () => {
   // 清單裡還有別的檔案就跳過這一個；全部都不能播就停下來
   if (++tracks.failures < tracks.list.length) {
     toast(`「${name}」無法播放，已跳過。瀏覽器可能不支援這種格式。`, 6000);
-    playAt(tracks.at + 1);
+    autoNext();
   } else {
     const several = tracks.failures > 1;
     stopSource();
@@ -1206,7 +1265,7 @@ function renderQueue() {
       for (const [className, textContent] of [['no', String(i + 1).padStart(2, '0')], ['nm', trackName(file)], ['st', '']]) {
         button.append(Object.assign(document.createElement('span'), { className, textContent }));
       }
-      button.addEventListener('click', () => playAt(i));
+      button.addEventListener('click', () => jumpTo(i));
       const li = document.createElement('li');
       li.append(button);
       return li;
@@ -1248,6 +1307,11 @@ function closeQueue() {
   el.queue.setAttribute('aria-expanded', 'false');
   wake();
 }
+
+function renderRepeat() {
+  document.querySelectorAll('[data-repeat]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.repeat === tracks.repeat)));
+}
+document.querySelectorAll('[data-repeat]').forEach((b) => b.addEventListener('click', () => setRepeat(b.dataset.repeat)));
 
 const toggleQueue = () => (el.queuePanel.hidden ? openQueue() : closeQueue());
 el.queue.addEventListener('click', toggleQueue);
@@ -1995,8 +2059,8 @@ $('#shot').addEventListener('click', takeShot);
 el.rec.addEventListener('click', toggleRec);
 document.querySelectorAll('[data-deck]').forEach((b) => b.addEventListener('click', () => setDeckMode(b.dataset.deck)));
 
-el.prev.addEventListener('click', () => playAt(tracks.at - 1));
-el.next.addEventListener('click', () => playAt(tracks.at + 1));
+el.prev.addEventListener('click', () => skip(-1));
+el.next.addEventListener('click', () => skip(1));
 el.toggle.addEventListener('click', togglePlay);
 el.seek.addEventListener('click', (e) => {
   const { duration } = el.player;
@@ -2095,6 +2159,7 @@ renderDeckMode();
 renderAspect();
 renderReel();
 renderHud();
+renderRepeat();
 setMode(state.mode);
 markCurrentPreset();
 setVolume(vol.value, false);

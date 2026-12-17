@@ -200,10 +200,19 @@
       <span id="queueCount"></span>
     </header>
     <ul id="queueList"></ul>
+    <div class="cycle" id="queueRepeat" role="group" aria-label="循環方式">
+      <span class="lbl">循環方式</span>
+      <div class="seg">
+        <button type="button" data-repeat="all" aria-pressed="false" title="播完最後一個，回到第一個繼續">全部循環</button>
+        <button type="button" data-repeat="one" aria-pressed="false" title="一直重播目前這一個">單曲循環</button>
+        <button type="button" data-repeat="shuffle" aria-pressed="false" title="隨機挑下一個，全部播過一輪才會重複">隨機播放</button>
+        <button type="button" data-repeat="off" aria-pressed="false" title="播完最後一個就停下來">播完停止</button>
+      </div>
+    </div>
     <div class="adders">
       <button type="button" id="queueAdd">加入檔案</button>
     </div>
-    <footer>點一下就從那個檔案開始播，播完會接著播下一個。</footer>
+    <footer>點一下就從那個檔案開始播。</footer>
   </aside>
 
   <aside id="reelPanel" aria-label="影像設定" hidden>
