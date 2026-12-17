@@ -583,7 +583,67 @@ body[data-mode="scope"] .preset .nav { display: none; }
 }
 .star[aria-pressed="true"] { color: var(--amber); }
 .star[aria-pressed="true"] svg { fill: currentColor; }
+/* 自選：加進去之後打勾 */
+.add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px; height: 30px;
+  padding: 0;
+  color: var(--faint);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  transition: color 0.2s, background 0.2s;
+}
+.add svg { width: 15px; height: 15px; fill: currentColor; }
+.add .on { display: none; }
+.add[aria-pressed="true"] .on { display: inline; }
+.add[aria-pressed="true"] .off { display: none; }
+.add:hover,
+.add:focus-visible {
+  color: var(--glow);
+  background: color-mix(in srgb, var(--glow) 13%, transparent);
+  outline: none;
+}
+.add[aria-pressed="true"] { color: var(--glow); }
+/* 被封鎖的特效在其他分頁裡淡掉；「已封鎖」分頁裡每一列只留解除鍵 */
+#presetList li[data-blocked] .pick { color: var(--faint); }
+#presetList .unblock {
+  flex: none;
+  display: none;
+  margin-right: 4px;
+  padding: 4px 9px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: var(--dim);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  transition: color 0.2s, border-color 0.2s;
+}
+#presetList .unblock:hover,
+#presetList .unblock:focus-visible { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); outline: none; }
+#presets[data-scope="blocked"] #presetList .unblock { display: block; }
+#presets[data-scope="blocked"] #presetList .star,
+#presets[data-scope="blocked"] #presetList .add { display: none; }
+#presets[data-scope="blocked"] #presetList li[data-blocked] .pick { color: var(--ink); }
 .tabs { display: flex; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.tabs .clear {
+  margin: 0 0 0 auto;
+  align-self: center;
+  padding: 3px 8px 4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.tabs .clear:hover { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.tabs .clear[hidden] { display: none; }
+#presetBlock[aria-pressed="true"] { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
 .tabs button {
   margin-bottom: -1px;
   padding: 9px 14px 8px;
@@ -940,6 +1000,11 @@ body[data-mode="scope"] .preset .nav { display: none; }
 }
 
 /* ── 窄畫面 ───────────────────────────────────────── */
+/* 播放檔案時多一組播放控制，特效那一組最先不夠寬：名稱先讓位，按鍵留著（名稱在特效清單裡看得到） */
+@media (max-width: 1680px) {
+  body[data-source="file"] .preset .pname { display: none; }
+  body[data-source="file"] #deck { grid-template-columns: minmax(236px, 1fr) auto auto auto auto auto; }
+}
 @media (max-width: 1400px) {
   #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto auto auto; }
   body:not([data-source="file"]) #deck { grid-template-columns: minmax(220px, 1fr) auto auto auto auto; }

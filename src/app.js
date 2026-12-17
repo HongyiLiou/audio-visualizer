@@ -51,6 +51,10 @@ const el = {
   presetLock: $('#presetLock'),
   presetMenu: $('#presetMenu'),
   presetFav: $('#presetFav'),
+  presetBlock: $('#presetBlock'),
+  presetClear: $('#presetClear'),
+  pickCount: $('#pickCount'),
+  blockCount: $('#blockCount'),
   presetTabs: $('#presetTabs'),
   presetHint: $('#presetHint'),
   presetCycle: $('#presetCycle'),
@@ -716,7 +720,7 @@ const md = {
   since: 0,
   failed: false,
   locked: store.get('lock') === '1',
-  scope: store.get('scope') === 'favs' ? 'favs' : 'all', // 輪播範圍
+  scope: ['favs', 'picks'].includes(store.get('scope')) ? store.get('scope') : 'all', // 輪播範圍
 };
 
 // 特效清單不依賴音訊，啟動時就先讀進來，選單在選來源之前也能用。
@@ -732,16 +736,30 @@ try {
   md.failed = true;
 }
 
-// 最愛以特效名稱存在 localStorage；清單裡已經不存在的名稱會被略過。
-const favs = new Set();
-try {
-  for (const key of JSON.parse(store.get('favs') || '[]')) if (key in md.presets) favs.add(key);
-} catch {}
+// 三份名單都以特效名稱存在 localStorage；清單裡已經不存在的名稱會被略過。
+//   favs    最愛：長期收藏
+//   picks   自選：臨時挑幾個出來，只輪播它們，隨時可以清空
+//   blocked 封鎖：不想再看到的，任何輪播都會跳過
+function savedSet(name) {
+  const set = new Set();
+  try {
+    for (const key of JSON.parse(store.get(name) || '[]')) if (key in md.presets) set.add(key);
+  } catch {}
+  return set;
+}
+const favs = savedSet('favs');
+const picks = savedSet('picks');
+const blocked = savedSet('blocked');
+const SCOPE_SETS = { favs, picks, blocked };
 
-// 自動輪播與 ←/→ 會走過的特效。範圍選「最愛」但一個最愛都沒有時，退回全部。
+// 自動輪播與 ←/→ 會走過的特效：目前分頁的名單扣掉被封鎖的。
+// 名單是空的（或「已封鎖」分頁，它只是用來看的）就退回全部；全部都被封鎖時當作沒有封鎖。
 function presetPool() {
-  if (md.scope === 'favs' && favs.size) return md.keys.flatMap((key, i) => (favs.has(key) ? [i] : []));
-  return md.keys.map((_, i) => i);
+  const all = md.keys.map((_, i) => i);
+  const open = all.filter((i) => !blocked.has(md.keys[i]));
+  const chosen = md.scope === 'favs' ? favs : md.scope === 'picks' ? picks : null;
+  const pool = chosen ? open.filter((i) => chosen.has(md.keys[i])) : [];
+  return pool.length ? pool : open.length ? open : all;
 }
 
 function initMilkdrop() {
@@ -762,6 +780,7 @@ function initMilkdrop() {
     md.failed = true;
     closePresets();
     el.presetFav.disabled = true;
+    el.presetBlock.disabled = true;
     if (state.mode === 'media') {
       toast('這台裝置無法啟用 MilkDrop 特效（需要 WebGL 2），底層改用模糊。', 8000);
     } else {
@@ -913,7 +932,8 @@ function chooseMode(mode) {
 }
 
 // ── 特效選單 ────────────────────────────────────────
-const presetItems = []; // { li, button, star, key, text }
+const presetItems = []; // { li, button, star, add, key, text }
+const ADD_ICON = '<svg viewBox="0 0 24 24"><path class="off" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/><path class="on" d="M9.6 16.3l-4.2-4.2L4 13.5l5.6 5.6L20.5 8.2l-1.4-1.4z"/></svg>';
 const STAR_ICON = '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.7 6.3.8-4.6 4.4 1.2 6.2L12 17.1 6.4 20.1l1.2-6.2L3 9.5l6.3-.8z"/></svg>';
 
 function buildPresetList() {
@@ -942,9 +962,23 @@ function buildPresetList() {
     star.innerHTML = STAR_ICON;
     star.setAttribute('aria-pressed', String(favs.has(key)));
     star.title = favs.has(key) ? '移出最愛' : '加入最愛';
-    li.append(button, star);
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'add';
+    add.dataset.add = index;
+    add.innerHTML = ADD_ICON;
+    add.setAttribute('aria-pressed', String(picks.has(key)));
+    add.title = picks.has(key) ? '移出自選' : '加入自選（只輪播自選的特效）';
+    const unblock = document.createElement('button');
+    unblock.type = 'button';
+    unblock.className = 'unblock';
+    unblock.dataset.unblock = index;
+    unblock.textContent = '解除';
+    unblock.title = '解除封鎖';
+    li.toggleAttribute('data-blocked', blocked.has(key));
+    li.append(button, add, star, unblock);
     frag.append(li);
-    presetItems.push({ li, button, star, key, text: key.toLowerCase() });
+    presetItems.push({ li, button, star, add, key, text: key.toLowerCase() });
   });
   const empty = document.createElement('li');
   empty.className = 'empty';
@@ -956,24 +990,37 @@ function buildPresetList() {
 
 function filterPresets() {
   const words = el.presetSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const favOnly = md.scope === 'favs';
+  const members = SCOPE_SETS[md.scope]; // 「全部」分頁沒有名單
   let shown = 0;
   for (const item of presetItems) {
-    const match = (!favOnly || favs.has(item.key)) && words.every((word) => item.text.includes(word));
+    const match = (!members || members.has(item.key)) && words.every((word) => item.text.includes(word));
     item.li.hidden = !match;
     if (match) shown++;
   }
   const empty = el.presetList.querySelector('.empty');
   empty.hidden = shown > 0;
-  empty.textContent =
-    favOnly && !favs.size ? '還沒有最愛。點特效右邊的星號，或按 S 把目前的特效加進來。' : '找不到符合的特效。';
-  const total = favOnly ? favs.size : presetItems.length;
+  empty.textContent = members && !members.size ? EMPTY_SCOPE[md.scope] : '找不到符合的特效。';
+  const total = members ? members.size : presetItems.length;
   el.presetCount.textContent = words.length ? `${shown} / ${total}` : String(total);
+  // 自選可以整份清空、封鎖可以整份解除；其他分頁沒有這顆按鈕
+  el.presetClear.hidden = !(md.scope === 'picks' || md.scope === 'blocked') || !members.size;
+  el.presetClear.textContent = md.scope === 'blocked' ? '全部解除' : '清空';
 }
+
+const EMPTY_SCOPE = {
+  favs: '還沒有最愛。點特效右邊的星號，或按 S 把目前的特效加進來。',
+  picks: '還沒有自選的特效。到「全部」或「最愛」點特效右邊的 ＋，這一頁就只輪播挑出來的那幾個。',
+  blocked: '沒有封鎖的特效。播到不想再看到的特效時，按面板上的封鎖鍵或 X。',
+};
 
 function renderFavState() {
   el.favCount.textContent = favs.size;
+  el.pickCount.textContent = picks.size;
+  el.blockCount.textContent = blocked.size;
   el.presetFav.setAttribute('aria-pressed', String(favs.has(md.keys[md.idx])));
+  const isBlocked = blocked.has(md.keys[md.idx]);
+  el.presetBlock.setAttribute('aria-pressed', String(isBlocked));
+  el.presetBlock.title = isBlocked ? '解除封鎖目前的特效（X）' : '封鎖目前的特效：不再出現在輪播裡，並換下一個（X）';
 }
 
 function toggleFav(index, announce = false) {
@@ -990,15 +1037,65 @@ function toggleFav(index, announce = false) {
   if (announce) toast(on ? `已加入最愛：${item.key}` : `已移出最愛：${item.key}`, 1800);
 }
 
+function togglePick(index) {
+  const item = presetItems[index];
+  if (!item) return;
+  const on = !picks.has(item.key);
+  if (on) picks.add(item.key);
+  else picks.delete(item.key);
+  store.set('picks', JSON.stringify([...picks]));
+  item.add.setAttribute('aria-pressed', String(on));
+  item.add.title = on ? '移出自選' : '加入自選（只輪播自選的特效）';
+  renderFavState();
+  filterPresets();
+}
+
+// 封鎖只影響輪播：被封鎖的特效還是可以從清單點選。
+// 封鎖正在播的特效時順便換下一個，不然它還會留在畫面上。
+function toggleBlock(index, announce = false) {
+  const item = presetItems[index];
+  if (!item) return;
+  const on = !blocked.has(item.key);
+  if (on) blocked.add(item.key);
+  else blocked.delete(item.key);
+  store.set('blocked', JSON.stringify([...blocked]));
+  item.li.toggleAttribute('data-blocked', on);
+  renderFavState();
+  filterPresets();
+  if (announce) toast(on ? `已封鎖：${item.key}。在特效清單的「已封鎖」可以解除。` : `已解除封鎖：${item.key}`, on ? 4000 : 1800);
+  if (on && index === md.idx) randomPreset();
+}
+
+function clearScope() {
+  const members = SCOPE_SETS[md.scope];
+  if (md.scope !== 'picks' && md.scope !== 'blocked') return;
+  for (const item of presetItems) {
+    if (!members.has(item.key)) continue;
+    if (md.scope === 'picks') {
+      item.add.setAttribute('aria-pressed', 'false');
+      item.add.title = '加入自選（只輪播自選的特效）';
+    } else item.li.removeAttribute('data-blocked');
+  }
+  members.clear();
+  store.set(md.scope, '[]');
+  renderFavState();
+  filterPresets();
+}
+
+const SCOPE_HINT = {
+  all: '點選後會停在那個特效；按鎖頭解除，就恢復自動切換。',
+  favs: '停在這一頁時，自動切換與 ← → 只會在最愛之間進行。點選特效一樣會鎖定。',
+  picks: '停在這一頁時，自動切換與 ← → 只會在自選的特效之間進行。點選特效一樣會鎖定。',
+  blocked: '封鎖的特效不會出現在自動切換和 ← → 裡，但還是可以點選。這一頁只是用來查看與解除。',
+};
+
 // 分頁同時決定清單顯示什麼，以及自動輪播與 ←/→ 的範圍。
 function setScope(scope) {
   md.scope = scope;
-  store.set('scope', scope);
+  if (scope !== 'blocked') store.set('scope', scope); // 「已封鎖」只是用來看的，下次開啟不停在這一頁
+  el.presets.dataset.scope = scope;
   el.presetTabs.querySelectorAll('[data-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === scope)));
-  el.presetHint.textContent =
-    scope === 'favs'
-      ? '停在這一頁時，自動切換與 ← → 只會在最愛之間進行。點選特效一樣會鎖定。'
-      : '點選後會停在那個特效；按鎖頭解除，就恢復自動切換。';
+  el.presetHint.textContent = SCOPE_HINT[scope];
   filterPresets();
 }
 
@@ -1130,6 +1227,8 @@ el.presetMenu.addEventListener('click', togglePanel);
 el.pname.addEventListener('click', togglePanel);
 el.presetSearch.addEventListener('input', filterPresets);
 el.presetFav.addEventListener('click', () => toggleFav(md.idx));
+el.presetBlock.addEventListener('click', () => toggleBlock(md.idx, true));
+el.presetClear.addEventListener('click', clearScope);
 el.presetTabs.addEventListener('click', (e) => {
   const tab = e.target.closest('[data-scope]');
   if (tab) setScope(tab.dataset.scope);
@@ -1138,6 +1237,16 @@ el.presetList.addEventListener('click', (e) => {
   const star = e.target.closest('button[data-fav]');
   if (star) {
     toggleFav(Number(star.dataset.fav));
+    return;
+  }
+  const add = e.target.closest('button[data-add]');
+  if (add) {
+    togglePick(Number(add.dataset.add));
+    return;
+  }
+  const unblock = e.target.closest('button[data-unblock]');
+  if (unblock) {
+    toggleBlock(Number(unblock.dataset.unblock));
     return;
   }
   const button = e.target.closest('button[data-index]');
@@ -2140,6 +2249,7 @@ addEventListener('keydown', (e) => {
     setVolume(vol.value + (key === 'arrowup' ? 5 : -5));
     toast(`音量 ${vol.value}`, 900); // 面板收起來時也看得到
   } else if (key === 's' && !md.failed) toggleFav(md.idx, true);
+  else if (key === 'x' && !md.failed && state.mode === 'milkdrop') toggleBlock(md.idx, true);
   else if (key === 'p') {
     e.preventDefault(); // 不然這個 p 會被打進剛取得焦點的搜尋框
     togglePanel();
@@ -2153,6 +2263,7 @@ addEventListener('resize', resize);
 buildPresetList();
 setScope(md.scope);
 el.presetFav.disabled = md.failed;
+el.presetBlock.disabled = md.failed;
 el.presetLock.setAttribute('aria-pressed', String(md.locked));
 renderCycle();
 renderDeckMode();
