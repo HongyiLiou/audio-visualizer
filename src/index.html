@@ -63,7 +63,10 @@
     </ol>
     <p class="legal">
       <span class="warn"><em>注意</em>畫面會快速閃爍，對光敏感的人請留意。</span>
-      <button type="button" id="aboutOpen" aria-haspopup="dialog">關於與授權</button>
+      <span class="links">
+        <button type="button" data-open-help aria-haspopup="dialog">快捷鍵與備份</button>
+        <button type="button" id="aboutOpen" aria-haspopup="dialog">關於與授權</button>
+      </span>
     </p>
     </div>
   </section>
@@ -151,9 +154,13 @@
   </footer>
 
   <div id="outbar" role="group" aria-label="畫面輸出">
+    <button class="key sm txt" type="button" data-open-help title="快捷鍵與設定備份（?）" aria-haspopup="dialog" aria-label="快捷鍵與設定備份">?</button>
     <button class="key sm txt" id="ratio" type="button" title="畫面比例：畫面、截圖、錄影與浮動小窗都用這個比例（A）" aria-expanded="false" aria-controls="ratioMenu">視窗</button>
-    <button class="key sm" id="info" type="button" title="資訊顯示：在畫面上顯示時間、日期或曲名（T 開關時間）" aria-expanded="false" aria-controls="hudMenu">
+    <button class="key sm" id="info" type="button" title="資訊顯示：在畫面上顯示時間、日期、曲名或自訂文字（T 開關時間）" aria-expanded="false" aria-controls="hudMenu">
       <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3a9 9 0 110 18 9 9 0 010-18zm0 2a7 7 0 100 14 7 7 0 000-14z"/><path d="M11 7h2v4.6l3.2 1.9-1 1.7L11 12.7z"/></svg>
+    </button>
+    <button class="key sm" id="timer" type="button" title="計時：碼表、倒數與睡眠定時" aria-expanded="false" aria-controls="timerMenu" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 3h12v2h-1v3.4L13.5 12l3.5 3.6V19h1v2H6v-2h1v-3.4l3.5-3.6L7 8.400V5H6zm3 2v2.600L12 10.700l3-3.100V5zm3 8.300l-3 3.100V19h6v-2.600z"/></svg>
     </button>
     <button class="key sm" id="pip" type="button" title="浮動小窗：把畫面彈成永遠在最上層的小視窗（I）" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 5h18v14H3zm2 2v10h14V7z"/><path d="M12 11.5h6V16h-6z"/></svg>
@@ -167,6 +174,37 @@
     <span id="recTime" hidden>0:00</span>
     <div id="ratioMenu" role="group" aria-label="畫面比例" hidden></div>
     <div id="hudMenu" role="group" aria-label="資訊顯示" hidden></div>
+    <div id="timerMenu" role="group" aria-label="計時" hidden>
+      <div class="cycle" role="group" aria-label="計時方式">
+        <span class="lbl">計時</span>
+        <div class="seg"><button type="button" data-timer-mode="watch" aria-pressed="false">碼表</button><button type="button" data-timer-mode="down" aria-pressed="false">倒數</button></div>
+      </div>
+      <div class="cycle" id="timerLen" role="group" aria-label="倒數長度">
+        <span class="lbl">長度（分）</span>
+        <div class="seg"><button type="button" data-timer-len="5" aria-pressed="false">5</button><button type="button" data-timer-len="10" aria-pressed="false">10</button><button type="button" data-timer-len="25" aria-pressed="false">25</button><button type="button" data-timer-len="45" aria-pressed="false">45</button><button type="button" data-timer-len="60" aria-pressed="false">60</button></div>
+        <input id="timerMins" type="number" min="1" max="600" step="1" inputmode="numeric" aria-label="自訂倒數分鐘數" title="自己輸入分鐘數（1 到 600）">
+      </div>
+      <div class="run">
+        <output id="timerRead">00:00</output>
+        <button type="button" id="timerGo">開始</button>
+        <button type="button" id="timerReset">歸零</button>
+      </div>
+      <div class="cycle" id="timerEnd">
+        <span class="lbl">時間到</span>
+        <button type="button" class="beat" id="timerChime" aria-pressed="true" title="倒數結束時響一聲提示音"><i aria-hidden="true"></i>提示音</button>
+      </div>
+      <div class="cycle" role="group" aria-label="睡眠定時">
+        <span class="lbl">睡眠定時（分）</span>
+        <div class="seg"><button type="button" data-sleep="15" aria-pressed="false">15</button><button type="button" data-sleep="30" aria-pressed="false">30</button><button type="button" data-sleep="45" aria-pressed="false">45</button><button type="button" data-sleep="60" aria-pressed="false">60</button><button type="button" data-sleep="90" aria-pressed="false">90</button></div>
+      </div>
+      <div class="cycle sleep">
+        <button type="button" class="beat" id="sleepTrack" aria-pressed="false" title="目前這個檔案播完就暫停"><i aria-hidden="true"></i>播完這一首</button>
+        <output id="sleepRead"></output>
+        <button type="button" class="act" id="sleepMore" hidden>再 15 分</button>
+        <button type="button" class="act" id="sleepOff" hidden>取消</button>
+      </div>
+      <footer id="sleepHint"></footer>
+    </div>
   </div>
 
   <div id="volPop" role="group" aria-label="音量" hidden>
@@ -205,6 +243,9 @@
       <span class="ttl">播放清單</span>
       <span id="queueCount"></span>
     </header>
+    <div class="find" id="queueFind" hidden>
+      <input id="queueSearch" type="search" placeholder="搜尋檔名" autocomplete="off" spellcheck="false" aria-label="搜尋播放清單">
+    </div>
     <ul id="queueList"></ul>
     <div class="cycle" id="queueRepeat" role="group" aria-label="循環方式">
       <span class="lbl">循環方式</span>
@@ -217,8 +258,9 @@
     </div>
     <div class="adders">
       <button type="button" id="queueAdd">加入檔案</button>
+      <button type="button" id="queueAddDir">加入資料夾</button>
     </div>
-    <footer>點一下就從那個檔案開始播。</footer>
+    <footer>點一下就從那個檔案開始播；右邊的 × 把它移出清單。</footer>
   </aside>
 
   <aside id="reelPanel" aria-label="影像設定" hidden>
@@ -272,8 +314,64 @@
     </div>
   </dialog>
 
+  <dialog id="help" aria-labelledby="helpTitle">
+    <header>
+      <h2 id="helpTitle">快捷鍵與備份</h2>
+      <button type="button" class="key sm" id="helpClose" title="關閉（Esc）" aria-label="關閉">
+        <svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>
+      </button>
+    </header>
+    <div class="body">
+      <h3>畫面</h3>
+      <dl class="keys">
+        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>MilkDrop／頻譜／波形／影像</dd></div>
+        <div><dt><kbd>F</kbd></dt><dd>全螢幕</dd></div>
+        <div><dt><kbd>H</kbd></dt><dd>面板的顯示方式：固定／自動／收起</dd></div>
+        <div><dt><kbd>A</kbd></dt><dd>切換畫面比例</dd></div>
+        <div><dt><kbd>T</kbd></dt><dd>顯示／隱藏時間</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>關閉選單；面板收起時把它叫回來</dd></div>
+      </dl>
+
+      <h3>特效與影像</h3>
+      <dl class="keys">
+        <div><dt><kbd>P</kbd></dt><dd>特效清單（影像模式下是影像設定）</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd> <kbd>N</kbd></dt><dd>上一個／下一個特效或影像</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>鎖定目前的特效</dd></div>
+        <div><dt><kbd>S</kbd></dt><dd>加入或移出最愛</dd></div>
+        <div><dt><kbd>X</kbd></dt><dd>封鎖目前的特效，再按一次解除</dd></div>
+      </dl>
+
+      <h3>播放檔案</h3>
+      <dl class="keys">
+        <div><dt><kbd>空白鍵</kbd></dt><dd>播放／暫停</dd></div>
+        <div><dt><kbd>Q</kbd></dt><dd>播放清單</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>音量</dd></div>
+        <div><dt>鍵盤的媒體鍵</dt><dd>播放／暫停、上一首、下一首；頁面在背景時也有效</dd></div>
+      </dl>
+
+      <h3>輸出</h3>
+      <dl class="keys">
+        <div><dt><kbd>C</kbd></dt><dd>截圖</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>開始／停止錄影</dd></div>
+        <div><dt><kbd>I</kbd></dt><dd>浮動小窗</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>開啟這份說明</dd></div>
+      </dl>
+
+      <h3>設定備份</h3>
+      <p>最愛、自選、封鎖名單和各種設定只存在這個瀏覽器裡，清除瀏覽資料或換一個瀏覽器就沒了。可以匯出成一個檔案留著，需要時再匯回來。音檔、照片和影片不在備份裡。</p>
+      <p class="backup">
+        <button type="button" id="exportSettings">匯出設定</button>
+        <button type="button" id="importSettings">匯入設定</button>
+        <span id="backupNote" role="status"></span>
+      </p>
+      <p>匯入會取代目前的設定，並重新載入頁面（正在播放的聲音會停下來）。</p>
+    </div>
+  </dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="file" accept="audio/*,video/*,.mkv" multiple hidden>
+  <input type="file" id="queueDir" webkitdirectory hidden>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
   <input type="file" id="reelFiles" accept="image/*,video/*,.mkv" multiple hidden>
   <input type="file" id="reelDir" webkitdirectory hidden>
   <audio id="player" hidden></audio>

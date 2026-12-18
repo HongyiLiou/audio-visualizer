@@ -11,7 +11,27 @@ const el = {
   hud: $('#hud'),
   info: $('#info'),
   hudMenu: $('#hudMenu'),
+  timer: $('#timer'),
+  timerMenu: $('#timerMenu'),
+  timerLen: $('#timerLen'),
+  timerMins: $('#timerMins'),
+  timerRead: $('#timerRead'),
+  timerGo: $('#timerGo'),
+  timerReset: $('#timerReset'),
+  timerEnd: $('#timerEnd'),
+  timerChime: $('#timerChime'),
+  sleepTrack: $('#sleepTrack'),
+  sleepRead: $('#sleepRead'),
+  sleepMore: $('#sleepMore'),
+  sleepOff: $('#sleepOff'),
+  sleepHint: $('#sleepHint'),
   about: $('#about'),
+  help: $('#help'),
+  backupNote: $('#backupNote'),
+  importFile: $('#importFile'),
+  queueFind: $('#queueFind'),
+  queueSearch: $('#queueSearch'),
+  queueDir: $('#queueDir'),
   reelPanel: $('#reelPanel'),
   reelCount: $('#reelCount'),
   reelOpts: $('#reelOpts'),
@@ -83,6 +103,11 @@ const store = {
   set(key, value) {
     try {
       localStorage.setItem(`phosphor.${key}`, value);
+    } catch {}
+  },
+  remove(key) {
+    try {
+      localStorage.removeItem(`phosphor.${key}`);
     } catch {}
   },
 };
@@ -362,7 +387,39 @@ const tracks = {
 // 有些檔案（尤其是 .mkv）系統不會回報類型，所以副檔名也要認。
 // 最後那幾種瀏覽器多半播不了，但要認得才能說明原因，而不是只說「這不是音檔」
 const MEDIA_NAME = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|mp4|m4v|mov|webm|mkv|ogv|wma|aiff?|ape|amr|ac3|mka|avi|wmv|flv|3gp)$/i;
-const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+// 照路徑排序：從資料夾加進來的檔案，同一個資料夾的才會排在一起。
+// 拖進來的資料夾要自己一層層讀，讀到的路徑記在 filePaths；用選檔視窗選的資料夾，瀏覽器會給 webkitRelativePath。
+const filePaths = new WeakMap();
+const pathOf = (file) => filePaths.get(file) ?? (file.webkitRelativePath || file.name);
+const byName = (a, b) => pathOf(a).localeCompare(pathOf(b), undefined, { numeric: true });
+
+// 拖放的內容裡有資料夾時，把裡面所有檔案讀出來；沒有資料夾就照原樣回傳。
+// 資料夾的項目要在拖放事件還沒結束時先拿到手，所以這個函式一開始（第一個 await 之前）就得取完。
+async function droppedFiles(dataTransfer) {
+  const plain = [...(dataTransfer?.files ?? [])];
+  const entries = [...(dataTransfer?.items ?? [])].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.some((entry) => entry.isDirectory)) return plain;
+  const found = [];
+  const walk = async (entry) => {
+    if (found.length >= 5000) return; // 不小心拖進整顆硬碟時不要沒完沒了
+    if (entry.isFile) {
+      const file = await new Promise((done) => entry.file(done, () => done(null)));
+      if (!file) return;
+      filePaths.set(file, entry.fullPath);
+      found.push(file);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        // 一次只會給一批，要一直讀到空為止
+        const batch = await new Promise((done) => reader.readEntries(done, () => done([])));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child);
+      }
+    }
+  };
+  for (const entry of entries) await walk(entry);
+  return found;
+}
 // 檔案播不了時的下一步：瀏覽器不支援的格式，交給別的播放器播，這一頁改聽系統的聲音
 const CANT_PLAY_TIP = '可以改用別的播放器播放，再選「擷取系統或分頁音訊」，畫面一樣會跟著動。';
 const isMedia = (file) => /^(audio|video)\//.test(file.type) || MEDIA_NAME.test(file.name);
@@ -411,7 +468,7 @@ function useFiles(files) {
 function addTracks(files) {
   const picked = [...(files ?? [])].filter(isMedia);
   if (!picked.length) {
-    if (files?.length) toast('這不是音檔或影片檔。');
+    if (files?.length) toast(files.length > 1 ? '裡面沒有音檔或影片檔。' : '這不是音檔或影片檔。');
     return;
   }
   if (state.source?.kind !== 'file') return useFiles(picked);
@@ -423,8 +480,12 @@ function addTracks(files) {
 }
 
 // 單曲循環交給瀏覽器自己重播。清單只有一個檔案時也一樣，除非選的是播完停止。
+// 睡眠定時：at 是到點的時間（毫秒，0 表示沒設），track 是「播完這一首就暫停」
+const sleep = { at: 0, len: 0, track: false, warned: false, fading: false };
+
 function syncLoop() {
-  el.player.loop = tracks.repeat === 'one' || (tracks.list.length === 1 && tracks.repeat !== 'off');
+  // 等這一首播完要暫停時不能讓它自己重播，不然永遠等不到「播完」
+  el.player.loop = !sleep.track && (tracks.repeat === 'one' || (tracks.list.length === 1 && tracks.repeat !== 'off'));
 }
 
 // 隨機播放的下一個：先挑這一輪還沒播過的，都播過了就重新開始一輪；播不了的檔案排到最後才考慮
@@ -482,7 +543,8 @@ function playAt(index, autoplay = true) {
   renderReadout();
   // 自動換到下一首時，開著的清單跟著捲到正在播的那一個
   if (!el.queuePanel.hidden) el.queueList.children[tracks.at]?.scrollIntoView({ block: 'nearest' });
-  if (autoplay) play();
+  if (autoplay && !tracks.hold) play();
+  tracks.hold = false;
 }
 
 async function play() {
@@ -514,7 +576,16 @@ el.player.addEventListener('playing', () => {
 });
 ['play', 'pause', 'playing'].forEach((type) => el.player.addEventListener(type, renderReadout));
 ['play', 'pause'].forEach((type) => el.player.addEventListener(type, syncAwake));
-el.player.addEventListener('ended', autoNext); // 單曲循環時不會觸發
+// 單曲循環時不會觸發
+el.player.addEventListener('ended', () => {
+  if (!sleep.track) return autoNext();
+  // 睡眠定時「播完這一首」：換到下一個但不播，之後按播放就從它開始
+  tracks.hold = true;
+  autoNext();
+  tracks.hold = false;
+  endSleep();
+  toast('這一首播完了，已暫停。');
+});
 el.player.addEventListener('error', () => {
   if (state.source?.kind !== 'file' || !el.player.getAttribute('src')) return;
   const name = state.source.label;
@@ -1337,6 +1408,7 @@ function renderReadout() {
   el.next.disabled = !several;
   el.queue.disabled = !isFile;
   markQueue();
+  syncMediaSession();
   el.seek.hidden = !isFile;
   el.toggleIcon.setAttribute('d', isFile && !el.player.paused ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4l13 8-13 8z');
   setTitle(state.source ? state.source.label : 'NO SIGNAL');
@@ -1364,7 +1436,10 @@ function updateProgress() {
 }
 
 // ── 播放清單 ────────────────────────────────────────
-// 清單有變（選檔、加入）才重排；只是換了一首或播放狀態變了，只更新標記。
+// 清單有變（選檔、加入、移除）才重排；只是換了一首或播放狀態變了，只更新標記。
+const QUEUE_SEARCH_MIN = 8; // 清單至少這麼長才顯示搜尋列
+const RM_ICON = '<svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>';
+
 function renderQueue() {
   el.queueList.replaceChildren(
     ...tracks.list.map((file, i) => {
@@ -1375,11 +1450,19 @@ function renderQueue() {
         button.append(Object.assign(document.createElement('span'), { className, textContent }));
       }
       button.addEventListener('click', () => jumpTo(i));
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'rm';
+      rm.title = '移出清單';
+      rm.setAttribute('aria-label', `把「${trackName(file)}」移出清單`);
+      rm.innerHTML = RM_ICON;
+      rm.addEventListener('click', () => removeTrack(i));
       const li = document.createElement('li');
-      li.append(button);
+      li.append(button, rm);
       return li;
     }),
   );
+  filterQueue();
   markQueue();
 }
 
@@ -1395,6 +1478,39 @@ function markQueue() {
     li.toggleAttribute('data-failed', failed);
     button.lastChild.textContent = failed ? '無法播放' : current ? (el.player.paused ? '已暫停' : '播放中') : '';
   });
+}
+
+function filterQueue() {
+  const many = tracks.list.length >= QUEUE_SEARCH_MIN;
+  el.queueFind.hidden = !many;
+  if (!many) el.queueSearch.value = '';
+  const words = el.queueSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+  [...el.queueList.children].forEach((li, i) => {
+    const name = tracks.list[i].name.toLowerCase();
+    li.hidden = !words.every((word) => name.includes(word));
+  });
+}
+
+// 把一個檔案移出清單。移掉的是正在播的那一個，就接著播原本排在它後面的；最後一個也移掉就回到來源選單。
+function removeTrack(index) {
+  const file = tracks.list[index];
+  if (!file) return;
+  if (tracks.list.length === 1) return stopSource();
+  const wasCurrent = index === tracks.at;
+  const wasPlaying = !el.player.paused;
+  tracks.list.splice(index, 1);
+  tracks.failed.delete(file);
+  tracks.played.delete(file);
+  // 隨機播放記的是位置，後面的檔案都往前移了一格
+  tracks.trail = tracks.trail.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i));
+  if (index < tracks.at) tracks.at--;
+  renderQueue();
+  if (wasCurrent) playAt(index, wasPlaying);
+  else {
+    syncLoop();
+    renderReadout();
+  }
+  (el.queueList.children[Math.min(index, tracks.list.length - 1)]?.firstChild)?.focus({ preventScroll: true });
 }
 
 function openQueue() {
@@ -1428,21 +1544,88 @@ $('#queueAdd').addEventListener('click', () => {
   tracks.adding = true;
   el.file.click();
 });
-// 清單裡用上下鍵在檔案之間移動
-el.queueList.addEventListener('keydown', (e) => {
+$('#queueAddDir').addEventListener('click', () => el.queueDir.click());
+el.queueDir.addEventListener('change', () => {
+  addTracks(el.queueDir.files);
+  el.queueDir.value = '';
+});
+el.queueSearch.addEventListener('input', filterQueue);
+
+const queueButtons = () => [...el.queueList.querySelectorAll('li:not([hidden]) > button:first-child')];
+el.queuePanel.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeQueue();
+    el.queue.focus();
+    e.stopPropagation();
+    return;
+  }
+  const items = queueButtons();
+  if (!items.length) return;
+  if (e.target === el.queueSearch) {
+    // 搜尋框裡：Enter 播第一個符合的，↓ 進到清單
+    if (e.key === 'Enter') items[0].click();
+    else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[0].focus();
+    }
+    return;
+  }
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const items = [...el.queueList.querySelectorAll('button')];
+  // 清單裡用上下鍵在檔案之間移動；在第一個再往上就回到搜尋框
   const at = items.indexOf(document.activeElement);
   if (at < 0) return;
   e.preventDefault();
   e.stopPropagation(); // 不然外層會把上下鍵當成調音量
-  items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+  if (at === 0 && e.key === 'ArrowUp' && !el.queueFind.hidden) el.queueSearch.focus();
+  else items[Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
 });
 addEventListener('mousedown', (e) => {
   if (el.queuePanel.hidden) return;
   if (el.queuePanel.contains(e.target) || el.queue.contains(e.target)) return;
   closeQueue();
 });
+
+// ── 媒體鍵 ──────────────────────────────────────────
+// 播放檔案時，把曲名和播放狀態告訴系統：鍵盤上的媒體鍵、系統的媒體浮窗都能控制，頁面在背景時也一樣。
+// 其他來源的聲音不是這一頁在播，就不接手。
+const mediaKeys = { title: null };
+function syncMediaSession() {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  const isFile = state.source?.kind === 'file';
+  const several = isFile && tracks.list.length > 1;
+  const title = isFile ? `${state.source.label}\n${several ? `${tracks.at + 1}/${tracks.list.length}` : ''}` : null;
+  if (title !== mediaKeys.title) {
+    mediaKeys.title = title;
+    session.metadata = isFile
+      ? new MediaMetadata({ title: state.source.label, artist: several ? `第 ${tracks.at + 1} / ${tracks.list.length} 首` : '', album: 'Phosphor' })
+      : null;
+  }
+  session.playbackState = !isFile ? 'none' : el.player.paused ? 'paused' : 'playing';
+  const handlers = {
+    play: isFile ? () => play() : null,
+    pause: isFile ? () => el.player.pause() : null,
+    previoustrack: several ? () => skip(-1) : null,
+    nexttrack: several ? () => skip(1) : null,
+    seekto: isFile ? (d) => Number.isFinite(d.seekTime) && (el.player.currentTime = d.seekTime) : null,
+    seekbackward: isFile ? (d) => (el.player.currentTime = Math.max(0, el.player.currentTime - (d.seekOffset || 10))) : null,
+    seekforward: isFile ? (d) => (el.player.currentTime = Math.min(el.player.duration || Infinity, el.player.currentTime + (d.seekOffset || 10))) : null,
+  };
+  for (const [action, handler] of Object.entries(handlers)) {
+    try {
+      session.setActionHandler(action, handler);
+    } catch {} // 有些瀏覽器不認得其中幾個動作
+  }
+}
+// 進度：讓系統的媒體浮窗畫得出進度條
+function syncMediaPosition() {
+  const { duration, currentTime, playbackRate } = el.player;
+  if (state.source?.kind !== 'file' || !Number.isFinite(duration) || duration <= 0) return;
+  try {
+    navigator.mediaSession?.setPositionState({ duration, playbackRate, position: Math.min(currentTime, duration) });
+  } catch {}
+}
+['durationchange', 'seeked', 'playing', 'pause', 'ratechange'].forEach((type) => el.player.addEventListener(type, syncMediaPosition));
 
 // ── 音量 ────────────────────────────────────────────
 // 只調這一頁播出的音量，不影響特效。
@@ -1778,6 +1961,7 @@ function setAspect(key, announce = false) {
 
 function openRatio() {
   closeInfo();
+  closeTimer();
   el.ratioMenu.hidden = false;
   el.ratio.setAttribute('aria-expanded', 'true');
 }
@@ -1799,7 +1983,8 @@ addEventListener('mousedown', (e) => {
 // ── 資訊顯示 ────────────────────────────────────────
 // 疊在畫面上的時間、日期與曲名。畫在自己的一層畫布上，內容有變才重畫（通常一秒一次）；
 // 截圖、錄影與浮動小窗輸出時再把這一層疊上去。
-const HUD_SHOW = [['time', '時間'], ['date', '日期'], ['title', '曲名']];
+const HUD_SHOW = [['time', '時間'], ['date', '日期'], ['title', '曲名'], ['text', '文字']];
+const NOTE_MAX = 40;
 const HUD_CHOICES = [
   ['clock', '時間格式', [['24', '24 小時'], ['12', '12 小時']]],
   ['seconds', '秒', [[false, '不顯示'], [true, '顯示']]],
@@ -1807,7 +1992,7 @@ const HUD_CHOICES = [
   ['size', '大小', [['s', '小'], ['m', '中'], ['l', '大']]],
 ];
 const hud = {
-  opts: { time: false, date: false, title: false, clock: '24', seconds: false, pos: 'tl', size: 'm' },
+  opts: { time: false, date: false, title: false, text: false, note: '', clock: '24', seconds: false, pos: 'tl', size: 'm' },
   g: el.hud.getContext('2d'),
   key: null, // 上次畫的內容；一樣就不重畫
   shown: false,
@@ -1816,7 +2001,11 @@ try {
   const saved = JSON.parse(store.get('hud') || '{}');
   for (const [key] of HUD_SHOW) if (typeof saved[key] === 'boolean') hud.opts[key] = saved[key];
   for (const [key, , choices] of HUD_CHOICES) if (choices.some(([value]) => value === saved[key])) hud.opts[key] = saved[key];
+  if (typeof saved.note === 'string') hud.opts.note = saved.note.slice(0, NOTE_MAX);
 } catch {}
+const hudNote = () => (hud.opts.text ? hud.opts.note.trim() : '');
+// 時間、日期、曲名、文字這幾項有沒有開；碼表與倒數另外算
+const hudInfoOn = () => Boolean(hud.opts.time || hud.opts.date || hud.opts.title || hudNote());
 document.fonts?.ready.then(() => (hud.key = null)); // 字型載好後用正確的字重畫一次
 
 const HUD_UI = '"Chakra Petch", "Microsoft JhengHei UI", "PingFang TC", sans-serif';
@@ -1826,9 +2015,14 @@ const two = (n) => String(n).padStart(2, '0');
 // 這一格該顯示哪些字。回傳 null 表示什麼都不顯示。
 function hudContent() {
   const o = hud.opts;
-  if (!state.source || !(o.time || o.date || o.title)) return null;
+  const timing = timerShown();
+  if (!state.source || !(hudInfoOn() || timing)) return null;
   const d = new Date();
-  const out = { time: '', suffix: '', date: '', title: '' };
+  const out = { time: '', suffix: '', date: '', title: '', timer: '', dim: 1, note: hudNote() };
+  if (timing) {
+    out.timer = span(timerSeconds());
+    out.dim = timerDim();
+  }
   if (o.time) {
     const h12 = o.clock === '12';
     out.time = `${h12 ? d.getHours() % 12 || 12 : two(d.getHours())}:${two(d.getMinutes())}${o.seconds ? `:${two(d.getSeconds())}` : ''}`;
@@ -1864,7 +2058,7 @@ function fitText(g, text, max) {
 function drawHud() {
   const content = hudContent();
   const o = hud.opts;
-  const key = content ? [view.w, view.h, o.pos, o.size, content.time, content.suffix, content.date, content.title].join('|') : 'off';
+  const key = content ? [view.w, view.h, o.pos, o.size, content.time, content.suffix, content.date, content.title, content.timer, content.dim, content.note].join('|') : 'off';
   if (key === hud.key) return;
   hud.key = key;
   hud.shown = Boolean(content);
@@ -1878,7 +2072,7 @@ function drawHud() {
   const room = w - margin * 2;
   // 每一列：文字、字型、字高。時間最大，其餘是它的幾分之一；沒有時間時其餘的放大一點
   let timeSize = base * HUD_SIZE[o.size];
-  const small = Math.max(13, content.time ? timeSize * 0.27 : timeSize * 0.4);
+  const small = Math.max(13, content.time || content.timer ? timeSize * 0.27 : timeSize * 0.4);
   const rows = [];
   if (content.time) {
     // 直式畫面上大字會超出寬度：量一下，放不下就等比縮小
@@ -1886,10 +2080,19 @@ function drawHud() {
     const suffixW = content.suffix ? timeSize * 0.62 : 0;
     const wide = timeCells(g2, content.time).total + suffixW;
     if (wide > room) timeSize *= room / wide;
-    rows.push({ text: content.time, font: `600 ${timeSize}px ${HUD_UI}`, size: timeSize, suffix: content.suffix });
+    rows.push({ text: content.time, font: `600 ${timeSize}px ${HUD_UI}`, size: timeSize, digits: true, suffix: content.suffix });
+  }
+  if (content.timer) {
+    // 碼表或倒數：有時間的時候小一號排在它下面，沒有的話它就是最大的那一列
+    let size = timeSize * (content.time ? 0.6 : 1);
+    g2.font = `600 ${size}px ${HUD_UI}`;
+    const wide = timeCells(g2, content.timer).total;
+    if (wide > room) size *= room / wide;
+    rows.push({ text: content.timer, font: `600 ${size}px ${HUD_UI}`, size, digits: true, warm: true, alpha: content.dim });
   }
   if (content.date) rows.push({ text: content.date, font: `600 ${small}px ${HUD_UI}`, size: small, spacing: small * 0.12 });
   if (content.title) rows.push({ text: content.title, font: `600 ${small}px ${HUD_UI}`, size: small, clip: true });
+  if (content.note) rows.push({ text: content.note, font: `600 ${small}px ${HUD_UI}`, size: small, clip: true });
 
   const gap = small * 0.55;
   const total = rows.reduce((sum, row) => sum + row.size, 0) + gap * (rows.length - 1);
@@ -1906,7 +2109,7 @@ function drawHud() {
     // AM／PM 用小字接在時間後面；靠右或置中時要把它的寬度算進去
     const suffixSize = row.size * 0.3;
     const suffixW = row.suffix ? row.size * 0.62 : 0;
-    const cells = row.suffix !== undefined ? timeCells(g2, text) : null;
+    const cells = row.digits ? timeCells(g2, text) : null;
     const textW = cells ? cells.total : g2.measureText(text).width;
     const left = align === 'left' ? x : align === 'right' ? x - suffixW - textW : x - (textW + suffixW) / 2;
     const paint = () => {
@@ -1930,15 +2133,18 @@ function drawHud() {
       }
     };
     // 底下的特效什麼顏色都有：先疊兩層深色的暈影把字托出來，再畫字本身
+    g2.globalAlpha = row.alpha ?? 1; // 暫停中的碼表、閃爍中的倒數會淡一點
     g2.shadowColor = 'rgba(0, 0, 0, 0.9)';
     g2.shadowBlur = Math.max(4, row.size * 0.16);
     g2.fillStyle = 'rgba(0, 0, 0, 0.55)';
     paint();
     paint();
-    g2.shadowColor = row.suffix !== undefined ? 'rgba(77, 255, 210, 0.55)' : 'transparent';
-    g2.shadowBlur = row.suffix !== undefined ? row.size * 0.08 : 0;
-    g2.fillStyle = row.suffix !== undefined ? '#eafff8' : 'rgba(234, 255, 248, 0.92)';
+    // 時間帶青綠色的光，碼表與倒數帶琥珀色，一眼分得出來
+    g2.shadowColor = !row.digits ? 'transparent' : row.warm ? 'rgba(255, 178, 62, 0.6)' : 'rgba(77, 255, 210, 0.55)';
+    g2.shadowBlur = row.digits ? row.size * 0.08 : 0;
+    g2.fillStyle = !row.digits ? 'rgba(234, 255, 248, 0.92)' : row.warm ? '#fff3df' : '#eafff8';
     paint();
+    g2.globalAlpha = 1;
     y += row.size + gap;
   }
   g2.restore();
@@ -1966,6 +2172,21 @@ function hudButton(seg, text, key, value) {
 {
   const seg = hudRow('顯示');
   for (const [key, label] of HUD_SHOW) hudButton(seg, label, key);
+  // 自訂文字的輸入框，接在「顯示」那一列下面
+  const note = Object.assign(document.createElement('input'), { id: 'hudNote', type: 'text', maxLength: NOTE_MAX, placeholder: `要顯示的文字，最多 ${NOTE_MAX} 字`, autocomplete: 'off', spellcheck: false });
+  note.setAttribute('aria-label', '自訂文字');
+  note.addEventListener('input', () => {
+    hud.opts.note = note.value.slice(0, NOTE_MAX);
+    if (note.value.trim()) hud.opts.text = true; // 打了字就直接顯示，不用再去按開關
+    store.set('hud', JSON.stringify(hud.opts));
+    renderHud();
+  });
+  note.addEventListener('keydown', (e) => e.key === 'Enter' && note.blur());
+  const noteRow = document.createElement('div');
+  noteRow.className = 'cycle note';
+  noteRow.append(note);
+  el.hudMenu.append(noteRow);
+  el.hudNote = note;
   for (const [key, label, choices] of HUD_CHOICES) {
     const row = hudRow(label, key);
     for (const [value, text] of choices) hudButton(row, text, key, value);
@@ -1974,9 +2195,10 @@ function hudButton(seg, text, key, value) {
 
 function renderHud() {
   const o = hud.opts;
-  const any = o.time || o.date || o.title;
-  el.info.setAttribute('aria-pressed', String(any));
+  const any = hudInfoOn() || timerShown();
+  el.info.setAttribute('aria-pressed', String(hudInfoOn()));
   document.body.dataset.hud = any ? o.pos : ''; // 樣式用它判斷資訊會不會被面板蓋住
+  if (document.activeElement !== el.hudNote) el.hudNote.value = o.note;
   el.hudMenu.querySelectorAll('button').forEach((b) => {
     const [key, value] = b.hudChoice;
     b.setAttribute('aria-pressed', String(value === undefined ? o[key] : o[key] === value));
@@ -1991,11 +2213,13 @@ function setHud(key, value, announce = false) {
   hud.opts[key] = value;
   store.set('hud', JSON.stringify(hud.opts));
   renderHud();
+  if (key === 'text' && value && !hud.opts.note.trim()) el.hudNote.focus(); // 還沒有字：直接請你打
   if (announce) toast(`${HUD_SHOW.find(([k]) => k === key)[1]}顯示：${value ? '開' : '關'}`, 1800);
 }
 
 function openInfo() {
   closeRatio();
+  closeTimer();
   el.hudMenu.hidden = false;
   el.info.setAttribute('aria-expanded', 'true');
 }
@@ -2008,6 +2232,258 @@ addEventListener('mousedown', (e) => {
   if (!el.hudMenu.hidden && !el.hudMenu.contains(e.target) && !el.info.contains(e.target)) closeInfo();
 });
 
+// ── 計時：碼表、倒數、睡眠定時 ──────────────────────
+// 全部用系統時鐘算，切到別的分頁、縮小視窗都不會慢。碼表與倒數共用畫面上的一列，兩者擇一；
+// 進行中的計時不跨重新載入保留，只記住設定（計時方式、倒數長度、提示音）。
+const TIMER_FLASH = 10000; // 倒數結束後閃多久
+const SLEEP_FADE = 8000; // 睡眠定時到點前，音量花多久淡出
+const timer = { mode: 'watch', minutes: 25, chime: true, running: false, base: 0, since: 0, doneAt: 0 };
+try {
+  const saved = JSON.parse(store.get('timer') || '{}');
+  if (saved.mode === 'watch' || saved.mode === 'down') timer.mode = saved.mode;
+  if (Number.isInteger(saved.minutes) && saved.minutes >= 1 && saved.minutes <= 600) timer.minutes = saved.minutes;
+  if (typeof saved.chime === 'boolean') timer.chime = saved.chime;
+} catch {}
+const saveTimer = () => store.set('timer', JSON.stringify({ mode: timer.mode, minutes: timer.minutes, chime: timer.chime }));
+
+const timerElapsed = () => timer.base + (timer.running ? Date.now() - timer.since : 0);
+const timerTotal = () => timer.minutes * 60000;
+const timerShown = () => timer.running || timer.base > 0; // 開始過就留在畫面上，歸零才消失
+const timerDone = () => timer.mode === 'down' && !timer.running && timer.base >= timerTotal();
+// 倒數用無條件進位：一開始就顯示完整的長度，剛好到點才變成 00:00
+const timerSeconds = () => (timer.mode === 'down' ? Math.max(0, Math.ceil((timerTotal() - timerElapsed()) / 1000)) : Math.floor(timerElapsed() / 1000));
+const span = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${two(Math.floor(s / 60))}:${two(s % 60)}`);
+// 畫面上那一列的濃淡：倒數剛結束時一亮一暗地閃，暫停中淡一點
+function timerDim() {
+  const since = Date.now() - timer.doneAt;
+  if (timer.doneAt && since < TIMER_FLASH) return Math.floor(since / 500) % 2 ? 0.25 : 1;
+  return timer.running || timerDone() ? 1 : 0.6;
+}
+
+function toggleTimer() {
+  if (timer.running) {
+    timer.base = timerElapsed();
+    timer.running = false;
+  } else {
+    if (timerDone()) timer.base = 0; // 倒數結束後再按一次：重新倒數
+    timer.doneAt = 0;
+    timer.since = Date.now();
+    timer.running = true;
+  }
+  renderTimer();
+}
+function resetTimer() {
+  timer.running = false;
+  timer.base = 0;
+  timer.doneAt = 0;
+  renderTimer();
+}
+function setTimerMode(mode) {
+  if (mode === timer.mode) return;
+  timer.mode = mode;
+  saveTimer();
+  resetTimer();
+}
+function setTimerMinutes(minutes) {
+  timer.minutes = Math.max(1, Math.min(600, Math.round(minutes) || timer.minutes));
+  saveTimer();
+  resetTimer(); // 換了長度就從頭來，不去猜已經跑掉的那一段該怎麼算
+}
+
+// 倒數結束的提示音：兩個往上的短音，直接送到喇叭。不經過特效那條線，所以畫面不會跟著跳，也不會錄進影片。
+function chime() {
+  const ctx = audio.ctx;
+  if (!ctx || ctx.state !== 'running') return;
+  [[880, 0], [1320, 0.2]].forEach(([hz, delay]) => {
+    const start = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.16, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.6);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.65);
+  });
+}
+
+function finishCountdown() {
+  timer.running = false;
+  timer.base = timerTotal();
+  timer.doneAt = Date.now();
+  if (timer.chime) chime();
+  toast(`${timer.minutes} 分鐘的倒數結束了。`, 8000);
+  renderTimer();
+}
+
+// ── 睡眠定時 ──
+function setSleep(minutes) {
+  stopFade();
+  Object.assign(sleep, { at: Date.now() + minutes * 60000, len: minutes, track: false, warned: false });
+  syncLoop();
+  renderTimer();
+}
+function setSleepTrack(on) {
+  stopFade();
+  Object.assign(sleep, { at: 0, len: 0, track: on, warned: false });
+  syncLoop();
+  renderTimer();
+}
+function endSleep() {
+  stopFade();
+  Object.assign(sleep, { at: 0, len: 0, track: false, warned: false });
+  syncLoop();
+  renderTimer();
+}
+function extendSleep() {
+  if (!sleep.at) return;
+  stopFade();
+  Object.assign(sleep, { at: sleep.at + 15 * 60000, len: 0, warned: false });
+  renderTimer();
+}
+// 到點前把音量慢慢拉到零。交給音訊時鐘去排，背景分頁裡也一樣平順
+function startFade(ms) {
+  sleep.fading = true;
+  if (state.source?.kind !== 'file' || el.player.paused || !audio.out) return;
+  const gain = audio.out.gain;
+  const now = audio.ctx.currentTime;
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(gain.value, now);
+  gain.linearRampToValueAtTime(0, now + ms / 1000);
+}
+function stopFade() {
+  if (!sleep.fading) return;
+  sleep.fading = false;
+  if (!audio.out) return;
+  const now = audio.ctx.currentTime;
+  audio.out.gain.cancelScheduledValues(now);
+  audio.out.gain.setValueAtTime(vol.value / 100, now);
+}
+function fireSleep() {
+  const kind = state.source?.kind;
+  if (kind === 'file') el.player.pause(); // 先停，再把音量還原，才不會在最後一刻突然大聲
+  endSleep();
+  if (kind === 'file') toast('睡眠定時到了，已暫停播放。', 8000);
+  else if (kind) {
+    stopSource();
+    toast(kind === 'demo' ? '睡眠定時到了，已停止。' : '睡眠定時到了，已停止擷取。別的程式正在播的音樂要到那邊去暫停。', 10000);
+  }
+}
+
+const SLEEP_HINT = {
+  file: '時間到會淡出並暫停播放，螢幕也可以照常關閉。',
+  capture: '時間到會停止擷取並回到來源選單。別的程式正在播的音樂，這裡沒辦法幫你暫停。',
+  mic: '時間到會停止使用麥克風並回到來源選單。',
+  demo: '時間到會停止示範訊號並回到來源選單。',
+};
+
+// 讀數：每一格都會更新（選單開著的時候）
+function renderTimerReadouts() {
+  const text = span(timer.mode === 'down' && !timerShown() ? timer.minutes * 60 : timerSeconds());
+  if (el.timerRead.textContent !== text) el.timerRead.textContent = text;
+  const left = sleep.at ? span(Math.max(0, Math.ceil((sleep.at - Date.now()) / 1000))) : '';
+  const status = sleep.at ? `還有 ${left}` : sleep.track ? '播完就暫停' : '';
+  if (el.sleepRead.textContent !== status) el.sleepRead.textContent = status;
+}
+
+// 狀態有變的時候整個重排
+function renderTimer() {
+  const down = timer.mode === 'down';
+  document.querySelectorAll('[data-timer-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.timerMode === timer.mode)));
+  document.querySelectorAll('[data-timer-len]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.timerLen) === timer.minutes)));
+  document.querySelectorAll('[data-sleep]').forEach((b) => b.setAttribute('aria-pressed', String(Boolean(sleep.at) && Number(b.dataset.sleep) === sleep.len)));
+  el.timerLen.hidden = el.timerEnd.hidden = !down;
+  if (document.activeElement !== el.timerMins) el.timerMins.value = timer.minutes;
+  el.timerChime.setAttribute('aria-pressed', String(timer.chime));
+  el.timerRead.dataset.state = timerDone() ? 'done' : timer.running ? 'running' : timerShown() ? 'paused' : 'idle';
+  el.timerGo.textContent = timer.running ? '暫停' : timerDone() ? '再一次' : timerShown() ? '繼續' : '開始';
+  el.timerReset.textContent = down ? '重設' : '歸零';
+  el.timerReset.disabled = !timerShown();
+  const isFile = state.source?.kind === 'file';
+  el.sleepTrack.disabled = !isFile;
+  el.sleepTrack.setAttribute('aria-pressed', String(sleep.track));
+  el.sleepMore.hidden = !sleep.at;
+  el.sleepOff.hidden = !sleep.at && !sleep.track;
+  el.sleepHint.textContent = SLEEP_HINT[state.source?.kind] ?? '';
+  const armed = Boolean(sleep.at) || sleep.track;
+  el.timer.setAttribute('aria-pressed', String(timerShown() || armed));
+  el.timer.title = `計時：碼表、倒數與睡眠定時${armed ? '（睡眠定時已設定）' : ''}`;
+  renderTimerReadouts();
+  renderHud(); // 畫面上多了或少了一列，位置避讓要跟著算
+}
+
+// 每四分之一秒看一次有沒有到點。分頁在背景時瀏覽器會把它放慢到大約一秒一次，還是夠用
+let timerSeenKind = '';
+function tickTimers() {
+  const now = Date.now();
+  // 換了聲音來源：選單裡的說明和「播完這一首」能不能按要跟著變；來源沒了，工具列也收起來了，選單跟著關
+  const kind = state.source?.kind ?? '';
+  if (kind !== timerSeenKind) {
+    timerSeenKind = kind;
+    if (!kind) closeTimer();
+    renderTimer();
+  }
+  if (timer.mode === 'down' && timer.running && timerElapsed() >= timerTotal()) finishCountdown();
+  if (sleep.track && state.source?.kind !== 'file') endSleep(); // 換成別種來源，就沒有「這一首」了
+  if (sleep.at) {
+    const left = sleep.at - now;
+    if (left <= 0) fireSleep();
+    else {
+      if (left <= 60000 && !sleep.warned) {
+        sleep.warned = true;
+        if (state.source) toast('睡眠定時還有 1 分鐘。要延後的話，到計時選單按「再 15 分」。', 8000);
+      }
+      if (left <= SLEEP_FADE && !sleep.fading) startFade(left);
+    }
+  }
+  if (!el.timerMenu.hidden) renderTimerReadouts();
+}
+setInterval(tickTimers, 250);
+
+function openTimer() {
+  closeRatio();
+  closeInfo();
+  el.timerMenu.hidden = false;
+  el.timer.setAttribute('aria-expanded', 'true');
+  renderTimer();
+}
+function closeTimer() {
+  el.timerMenu.hidden = true;
+  el.timer.setAttribute('aria-expanded', 'false');
+}
+el.timer.addEventListener('click', () => (el.timerMenu.hidden ? openTimer() : closeTimer()));
+addEventListener('mousedown', (e) => {
+  if (!el.timerMenu.hidden && !el.timerMenu.contains(e.target) && !el.timer.contains(e.target)) closeTimer();
+});
+document.querySelectorAll('[data-timer-mode]').forEach((b) => b.addEventListener('click', () => setTimerMode(b.dataset.timerMode)));
+document.querySelectorAll('[data-timer-len]').forEach((b) => b.addEventListener('click', () => setTimerMinutes(Number(b.dataset.timerLen))));
+document.querySelectorAll('[data-sleep]').forEach((b) =>
+  b.addEventListener('click', () => (sleep.at && sleep.len === Number(b.dataset.sleep) ? endSleep() : setSleep(Number(b.dataset.sleep)))),
+);
+el.timerMins.addEventListener('change', () => setTimerMinutes(Number(el.timerMins.value)));
+el.timerMins.addEventListener('blur', () => (el.timerMins.value = timer.minutes));
+el.timerGo.addEventListener('click', toggleTimer);
+el.timerReset.addEventListener('click', resetTimer);
+el.timerChime.addEventListener('click', () => {
+  timer.chime = !timer.chime;
+  saveTimer();
+  renderTimer();
+  if (timer.chime) chime(); // 打開時響一次，讓你知道會是什麼聲音
+});
+el.sleepTrack.addEventListener('click', () => setSleepTrack(!sleep.track));
+el.sleepMore.addEventListener('click', extendSleep);
+el.sleepOff.addEventListener('click', endSleep);
+// 在選單的輸入框裡按 Esc：外層的快捷鍵不管輸入框，所以這裡自己關
+for (const [menu, close, opener] of [[el.timerMenu, closeTimer, el.timer], [el.hudMenu, closeInfo, el.info]]) {
+  menu.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !(e.target instanceof HTMLInputElement)) return;
+    e.stopPropagation();
+    close();
+    opener.focus();
+  });
+}
+
 // ── 面板的顯示方式 ──────────────────────────────────
 // 三種：固定在畫面上（pin）、閒置 3.5 秒自動收起而滑鼠一動就回來（auto）、
 // 收著不放而要點一下畫面才回來（hide）。沒有聲音來源時面板一律顯示，才看得到來源選單。
@@ -2016,7 +2492,7 @@ const deck = { mode: DECK_MODES.includes(store.get('deck')) ? store.get('deck') 
 const HIDE_AFTER = 3500;
 const deckHidden = () => document.body.classList.contains('idle');
 // 正在用面板或它的選單時不要收
-const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.queuePanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || !el.hudMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
+const deckInUse = () => !el.presets.hidden || !el.reelPanel.hidden || !el.queuePanel.hidden || !el.volPop.hidden || !el.ratioMenu.hidden || !el.hudMenu.hidden || !el.timerMenu.hidden || el.deck.matches(':hover') || el.outbar.matches(':hover');
 
 function showDeck() {
   document.body.classList.remove('idle');
@@ -2056,6 +2532,7 @@ function setDeckMode(mode, announce = false) {
     closeVolume();
     closeRatio();
     closeInfo();
+    closeTimer();
     document.activeElement?.blur();
     hideDeck();
     toast('面板已收起。點一下畫面就會回來。', 3500);
@@ -2131,15 +2608,15 @@ addEventListener('dragover', (e) => {
   clearTimeout(drag.timer);
   drag.timer = setTimeout(hideZones, 250);
 });
-addEventListener('drop', (e) => {
+addEventListener('drop', async (e) => {
   e.preventDefault();
   const zone = e.target.closest?.('[data-zone]')?.dataset.zone;
   hideZones();
-  const files = [...(e.dataTransfer?.files ?? [])];
+  const files = await droppedFiles(e.dataTransfer);
   const visuals = files.filter((file) => isImageFile(file) || (zone === 'visual' && isVideoFile(file)));
   const sounds = files.filter((file) => isAudioFile(file) || (zone !== 'visual' && isVideoFile(file)));
   if (!visuals.length && !sounds.length) {
-    if (files.length) toast('這個檔案放不進來。可以放音檔、影片或圖片；整個資料夾請從影像設定的「加入資料夾」選。', 6000);
+    if (files.length) toast('裡面沒有可以用的檔案。可以放音檔、影片、圖片，或裝著它們的資料夾。', 6000);
     return;
   }
   if (sounds.length) useFiles(sounds);
@@ -2209,13 +2686,66 @@ el.about.addEventListener('click', (e) => {
   if (e.target === el.about) el.about.close();
 });
 
+// ── 快捷鍵說明與設定備份 ────────────────────────────
+function openHelp() {
+  el.backupNote.textContent = '';
+  if (!el.help.open) el.help.showModal();
+}
+document.querySelectorAll('[data-open-help]').forEach((b) => b.addEventListener('click', openHelp));
+$('#helpClose').addEventListener('click', () => el.help.close());
+el.help.addEventListener('click', (e) => {
+  if (e.target === el.help) el.help.close();
+});
+
+// 備份的是這個瀏覽器裡記住的所有設定與名單；檔案本身（音檔、照片）不在裡面。
+const SETTING_KEYS = ['aspect', 'beat', 'blocked', 'deck', 'every', 'favs', 'hud', 'lock', 'mode', 'picks', 'preset', 'reel', 'repeat', 'scope', 'timer', 'volume'];
+function exportSettings() {
+  const settings = {};
+  for (const key of SETTING_KEYS) {
+    const value = store.get(key);
+    if (value !== null) settings[key] = value;
+  }
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+  const body = JSON.stringify({ app: 'phosphor', version: 1, exported: now.toISOString(), settings }, null, 2);
+  download(new Blob([body], { type: 'application/json' }), `phosphor-settings-${stamp}.json`);
+  el.backupNote.textContent = `已匯出 ${Object.keys(settings).length} 項設定。`;
+}
+
+async function importSettings(file) {
+  try {
+    if (!file || file.size > 2_000_000) throw new Error('檔案太大');
+    const data = JSON.parse(await file.text());
+    if (data?.app !== 'phosphor' || !data.settings || typeof data.settings !== 'object') throw new Error('格式不對');
+    // 只收認得的項目，而且值一定要是文字；其他一律略過
+    const entries = Object.entries(data.settings).filter(([key, value]) => SETTING_KEYS.includes(key) && typeof value === 'string');
+    if (!entries.length) throw new Error('沒有可以匯入的設定');
+    for (const key of SETTING_KEYS) store.remove(key);
+    for (const [key, value] of entries) store.set(key, value);
+    el.backupNote.textContent = '已匯入，正在重新載入…';
+    location.reload();
+  } catch {
+    el.backupNote.textContent = '這不是 Phosphor 匯出的設定檔，沒有匯入任何東西。';
+  }
+}
+$('#exportSettings').addEventListener('click', exportSettings);
+$('#importSettings').addEventListener('click', () => el.importFile.click());
+el.importFile.addEventListener('change', () => {
+  importSettings(el.importFile.files[0]);
+  el.importFile.value = '';
+});
+
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (el.about.open) return; // 開著說明視窗時不觸發快捷鍵，Esc 由瀏覽器負責關閉
+  if (el.about.open || el.help.open) return; // 開著說明視窗時不觸發快捷鍵，Esc 由瀏覽器負責關閉
   if (e.target instanceof HTMLInputElement) return; // 在搜尋框打字或拖音量時不觸發快捷鍵
   const key = e.key.toLowerCase();
   const isFile = state.source?.kind === 'file';
-  if (key === 'escape' && !el.hudMenu.hidden) {
+  if (key === '?') openHelp();
+  else if (key === 'escape' && !el.timerMenu.hidden) {
+    closeTimer();
+    el.timer.focus();
+  } else if (key === 'escape' && !el.hudMenu.hidden) {
     closeInfo();
     el.info.focus();
   } else if (key === 'escape' && !el.ratioMenu.hidden) {
@@ -2269,7 +2799,7 @@ renderCycle();
 renderDeckMode();
 renderAspect();
 renderReel();
-renderHud();
+renderTimer();
 renderRepeat();
 setMode(state.mode);
 markCurrentPreset();
