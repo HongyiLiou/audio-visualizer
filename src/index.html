@@ -180,9 +180,9 @@
         <div class="seg"><button type="button" data-timer-mode="watch" aria-pressed="false">碼表</button><button type="button" data-timer-mode="down" aria-pressed="false">倒數</button></div>
       </div>
       <div class="cycle" id="timerLen" role="group" aria-label="倒數長度">
-        <span class="lbl">長度（分）</span>
-        <div class="seg"><button type="button" data-timer-len="5" aria-pressed="false">5</button><button type="button" data-timer-len="10" aria-pressed="false">10</button><button type="button" data-timer-len="25" aria-pressed="false">25</button><button type="button" data-timer-len="45" aria-pressed="false">45</button><button type="button" data-timer-len="60" aria-pressed="false">60</button></div>
-        <input id="timerMins" type="number" min="1" max="600" step="1" inputmode="numeric" aria-label="自訂倒數分鐘數" title="自己輸入分鐘數（1 到 600）">
+        <span class="lbl">長度</span>
+        <div class="seg"><button type="button" data-timer-len="3" aria-pressed="false" title="3 分鐘，泡麵剛好">3</button><button type="button" data-timer-len="5" aria-pressed="false">5</button><button type="button" data-timer-len="10" aria-pressed="false">10</button><button type="button" data-timer-len="25" aria-pressed="false">25</button><button type="button" data-timer-len="45" aria-pressed="false">45</button><button type="button" data-timer-len="60" aria-pressed="false">60</button></div>
+        <label class="own" title="自己輸入分鐘數（1 到 600）">自訂<input id="timerMins" type="number" min="1" max="600" step="1" inputmode="numeric" aria-label="自訂倒數分鐘數">分</label>
       </div>
       <div class="run">
         <output id="timerRead">00:00</output>
